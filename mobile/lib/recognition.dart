@@ -1,0 +1,82 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+class ServiceError implements Exception {
+  final String message;
+  const ServiceError(this.message);
+}
+
+Future<String> request(String path, List<int> body, String field) async {
+  const url = String.fromEnvironment(
+    'BACKEND_URL',
+    defaultValue: 'http://127.0.0.1:8787',
+  );
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+  try {
+    final uri = Uri.parse('$url/$path');
+    if (uri.scheme != 'https' && uri.host != '127.0.0.1') {
+      throw const ServiceError('HTTPS required.');
+    }
+    final req = await client.postUrl(uri);
+    req.followRedirects = false;
+    req.headers.set('X-SignIt', 'mobile');
+    req.add(body);
+    final response = await req.close().timeout(const Duration(seconds: 80));
+    final json = jsonDecode(await utf8.decoder.bind(response).join());
+    if (response.statusCode != 200 || json[field] is! String) {
+      throw ServiceError(json['error'] ?? 'Request failed.');
+    }
+    return json[field];
+  } on ServiceError {
+    rethrow;
+  } catch (_) {
+    throw const ServiceError(
+      'Cannot reach SignIt. Check the USB server and retry.',
+    );
+  } finally {
+    client.close(force: true);
+  }
+}
+
+typedef Phrase = ({String text, bool finalResult});
+
+abstract interface class Recognizer {
+  Stream<Phrase> recognize(Uint8List? clip);
+}
+
+class Mock implements Recognizer {
+  final bool fail;
+  const Mock({this.fail = false});
+  @override
+  Stream<Phrase> recognize(Uint8List? clip) async* {
+    yield (text: 'Tomorrow morning', finalResult: false);
+    await Future<void>.delayed(const Duration(milliseconds: 1100));
+    if (fail) throw const ServiceError('Mock connection lost. Please retry.');
+    yield (text: 'Tomorrow afternoon works for me.', finalResult: true);
+  }
+}
+
+class Iris implements Recognizer {
+  @override
+  Stream<Phrase> recognize(Uint8List? clip) async* {
+    if (clip == null) throw const ServiceError('Record a clip first.');
+    yield (text: await request('clip', clip, 'text'), finalResult: true);
+  }
+}
+
+String? meetingNumber(String input) {
+  final text = input.trim();
+  final uri = Uri.tryParse(text);
+  if (uri != null &&
+      uri.scheme == 'https' &&
+      (uri.host == 'zoom.us' ||
+          uri.host.endsWith('.zoom.us') ||
+          uri.host == 'zoom.com' ||
+          uri.host.endsWith('.zoom.com'))) {
+    return RegExp(r'^/j/(\d{9,11})/?$').firstMatch(uri.path)?.group(1);
+  }
+  final id = text.replaceAll(RegExp(r'[ -]'), '');
+  return RegExp(r'^\d{9,11}$').hasMatch(id) ? id : null;
+}

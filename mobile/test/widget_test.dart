@@ -1,0 +1,44 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:signit/main.dart';
+import 'package:signit/recognition.dart';
+
+void main() {
+  test('Only Zoom meeting links and numeric IDs are accepted', () {
+    expect(
+      meetingNumber('https://us02web.zoom.us/j/123456789?pwd=test'),
+      '123456789',
+    );
+    expect(meetingNumber('123 456 7890'), '1234567890');
+    expect(meetingNumber('https://notzoom.us/j/123456789'), isNull);
+  });
+  test('Live recognition cannot generate mock output', () async {
+    await expectLater(Iris().recognize(null), emitsError(isA<ServiceError>()));
+  });
+  testWidgets(
+    'Interim stays private until corrected final, pause cancels re-sign',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(420, 1100));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(const SignIt());
+      await tester.ensureVisible(find.text('Practice without joining'));
+      await tester.tap(find.text('Practice without joining'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mock sign'));
+      await tester.pump();
+      expect(find.textContaining('Tomorrow morning'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        isEmpty,
+      );
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.text('Tomorrow afternoon works for me.'), findsOneWidget);
+      await tester.tap(find.text('Mock sign'));
+      await tester.pump();
+      await tester.tap(find.text('Pause'));
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.text('Tomorrow afternoon works for me.'), findsNothing);
+      expect(find.text('Resume'), findsOneWidget);
+    },
+  );
+}

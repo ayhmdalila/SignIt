@@ -1,0 +1,70 @@
+package com.ayhmdalila.signit
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.StandardMessageCodec
+import io.flutter.plugin.platform.PlatformViewFactory
+
+class MainActivity : FlutterActivity() {
+    private lateinit var meeting: Meeting
+    private var capture: Capture? = null
+    private var permission: MethodChannel.Result? = null
+    override fun configureFlutterEngine(engine: FlutterEngine) {
+        super.configureFlutterEngine(engine)
+        cacheDir.listFiles()?.filter { it.name.startsWith("signit-") && it.extension=="mp4" }?.forEach { it.delete() }
+        val channel = MethodChannel(engine.dartExecutor.binaryMessenger,"signit/meeting")
+        meeting=Meeting(this) { text -> runOnUiThread { channel.invokeMethod("status",text) } }
+        engine.platformViewsController.registry.registerViewFactory("signit/camera",
+            object: PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+                override fun create(context: Context, id: Int, args: Any?) =
+                    Capture(context,this@MainActivity,meeting.video,meeting.notify).also { capture=it }
+            })
+        channel.setMethodCallHandler { call,result ->
+            fun arg(key:String) = call.argument<String>(key).orEmpty()
+            try {
+                when(call.method) {
+                    "permission" -> {
+                        val p=if(arg("kind")=="camera") Manifest.permission.CAMERA else Manifest.permission.RECORD_AUDIO
+                        if(checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED) result.success(true)
+                        else if(permission==null) { permission=result; requestPermissions(arrayOf(p),812) }
+                        else result.success(false)
+                        return@setMethodCallHandler
+                    }
+                    "join" -> meeting.join(arg("jwt"),arg("id"),arg("pass"),arg("name"))
+                    "state" -> return@setMethodCallHandler result.success(meeting.state())
+                    "start" -> {
+                        checkNotNull(capture) { "Open the camera first." }.start { result.success(it) }
+                        return@setMethodCallHandler
+                    }
+                    "stop" -> capture?.stop()
+                    "camera" -> meeting.camera(call.arguments==true)
+                    "mic" -> meeting.mic(call.arguments==true)
+                    "chat" -> meeting.send(arg("text"))
+                    "speak" -> meeting.speak(arg("text"))
+                    "pause" -> meeting.speech.cancel()
+                    "leave" -> meeting.leave()
+                    else -> return@setMethodCallHandler result.notImplemented()
+                }
+                result.success(null)
+            } catch(e: IllegalStateException) { result.error("state",e.message,null) }
+              catch(_: Exception) { result.error("native","Native operation failed.",null) }
+        }
+    }
+    override fun onRequestPermissionsResult(code:Int,permissions:Array<out String>,results:IntArray) {
+        super.onRequestPermissionsResult(code,permissions,results)
+        if(code==812) { permission?.success(results.firstOrNull()==PackageManager.PERMISSION_GRANTED); permission=null }
+    }
+    override fun onStop() {
+        if(::meeting.isInitialized) { meeting.video.enabled=false; meeting.speech.cancel() }
+        capture?.stop()
+        super.onStop()
+    }
+    override fun onDestroy() {
+        if(::meeting.isInitialized) { meeting.leave(); meeting.speech.close() }
+        super.onDestroy()
+    }
+}

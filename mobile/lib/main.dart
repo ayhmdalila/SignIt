@@ -1,0 +1,679 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'recognition.dart';
+
+void main() => runApp(const SignIt());
+
+class SignIt extends StatelessWidget {
+  const SignIt({super.key});
+  ThemeData theme(Brightness b) => ThemeData(
+    colorScheme: ColorScheme.fromSeed(
+      seedColor: const Color(0xff006b60),
+      brightness: b,
+      contrastLevel: .25,
+    ),
+    inputDecorationTheme: const InputDecorationTheme(
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.all(Radius.circular(16)),
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(minimumSize: const Size(56, 52)),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(minimumSize: const Size(56, 52)),
+    ),
+  );
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'SignIt',
+    debugShowCheckedModeBanner: false,
+    theme: theme(Brightness.light),
+    darkTheme: theme(Brightness.dark),
+    home: const Relay(),
+  );
+}
+
+class Relay extends StatefulWidget {
+  const Relay({super.key});
+  @override
+  State<Relay> createState() => _RelayState();
+}
+
+class _RelayState extends State<Relay> with WidgetsBindingObserver {
+  static const native = MethodChannel('signit/meeting');
+  final meeting = TextEditingController(),
+      name = TextEditingController(),
+      pass = TextEditingController(),
+      draft = TextEditingController();
+  bool live =
+      const String.fromEnvironment('IRIS_MODE', defaultValue: 'mock') == 'live';
+  bool workspace = false,
+      preview = false,
+      busy = false,
+      recording = false,
+      paused = false,
+      auto = false,
+      large = false,
+      practice = true;
+  bool fail = false;
+  int generation = 0;
+  String status = '', interim = '';
+  Map<dynamic, dynamic> state = {};
+  Timer? timer;
+  bool get connected => state['connected'] == true;
+  bool get mic => connected && state['mic'] == true;
+  bool get chat => connected && state['chat'] == true;
+  bool get sharing => connected && state['camera'] == true;
+  bool get ready => !busy && !paused && draft.text.trim().isNotEmpty;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    native.setMethodCallHandler((call) async {
+      if (mounted && call.method == 'status') {
+        message(call.arguments as String);
+        await refresh();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    native.setMethodCallHandler(null);
+    WidgetsBinding.instance.removeObserver(this);
+    for (final c in [meeting, name, pass, draft]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (s == AppLifecycleState.paused && workspace) {
+      pause();
+      setState(() {
+        preview = false;
+      });
+    }
+  }
+
+  void message(String text) {
+    if (mounted) setState(() => status = text);
+  }
+
+  Future<void> refresh() async {
+    if (!Platform.isAndroid || practice) return;
+    final data = await native.invokeMapMethod('state');
+    if (!mounted || data == null || practice) return;
+    if (connected && data['connected'] != true) {
+      pause();
+      message('Connection interrupted. Review before resuming.');
+    }
+    if (mounted) setState(() => state = data);
+  }
+
+  Future<void> guard(Future<void> Function() fn) async {
+    try {
+      await fn();
+    } on ServiceError catch (e) {
+      message(e.message);
+    } on PlatformException catch (e) {
+      message(e.message ?? 'Device unavailable.');
+    } catch (_) {
+      message('Operation unavailable. Please retry.');
+    }
+  }
+
+  Future<bool> permission(String kind) async {
+    if (!Platform.isAndroid) {
+      message('Native testing is currently Android only.');
+      return false;
+    }
+    final ok =
+        await native.invokeMethod<bool>('permission', {'kind': kind}) ?? false;
+    if (!ok) message('Permission denied. Enable it in Settings or use Type.');
+    return ok;
+  }
+
+  Future<void> camera() async {
+    if (preview) {
+      if (sharing) await native.invokeMethod('camera', false);
+      setState(() => preview = false);
+      return;
+    }
+    if (await permission('camera') && mounted) setState(() => preview = true);
+  }
+
+  void open(bool local) {
+    if (!local &&
+        (meetingNumber(meeting.text) == null || name.text.trim().isEmpty)) {
+      message('Enter your name and a valid Zoom meeting ID or link.');
+      return;
+    }
+    setState(() {
+      practice = local;
+      workspace = true;
+      status = '';
+    });
+  }
+
+  Future<void> join() async {
+    if (!Platform.isAndroid) {
+      message('Zoom integration requires Android for this build.');
+      return;
+    }
+    final id = meetingNumber(meeting.text)!;
+    setState(() {
+      busy = true;
+      status = 'Requesting Zoom authorization…';
+    });
+    final turn = ++generation;
+    try {
+      final jwt = await request('zoom', utf8.encode(id), 'jwt');
+      if (!mounted || generation != turn) return;
+      message('Connecting to Zoom…');
+      await native.invokeMethod('join', {
+        'id': id,
+        'jwt': jwt,
+        'pass': pass.text,
+        'name': name.text.trim(),
+      });
+      pass.clear();
+      timer?.cancel();
+      timer = Timer.periodic(const Duration(seconds: 1), (_) => guard(refresh));
+      await refresh();
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  void pause() {
+    generation++;
+    setState(() {
+      auto = false;
+      paused = true;
+      interim = '';
+      busy = false;
+      status = 'Translation and speech paused';
+    });
+    if (recording) guard(() => native.invokeMethod<void>('stop'));
+    if (Platform.isAndroid) guard(() => native.invokeMethod<void>('pause'));
+  }
+
+  Future<bool> confirm(String title, String detail) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(title),
+          content: Text(detail),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Continue'),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+  Future<void> recognize() async {
+    if (live && !preview) {
+      message('Turn on the camera to record a signed phrase.');
+      return;
+    }
+    if (live &&
+        !await confirm(
+          'Translate this clip?',
+          'Record up to 10 seconds without sound. SignIt sends the clip through your server to Sign-Speak. Job results and media may remain there for 30 days. Only sign with permission.',
+        )) {
+      return;
+    }
+    final turn = ++generation;
+    setState(() {
+      busy = true;
+      draft.clear();
+      interim = '';
+      recording = live;
+      status = live ? 'Recording · up to 10 seconds' : 'Mock · recognizing…';
+    });
+    try {
+      Uint8List? bytes;
+      if (live) {
+        bytes = await native.invokeMethod<Uint8List>('start');
+        if (!mounted || generation != turn) return;
+        setState(() {
+          recording = false;
+          status = 'Translating with IRIS 5…';
+        });
+      }
+      final Recognizer engine = live ? Iris() : Mock(fail: fail);
+      await for (final phrase in engine.recognize(bytes)) {
+        if (!mounted || generation != turn) return;
+        if (!phrase.finalResult) {
+          setState(() => interim = phrase.text);
+          continue;
+        }
+        setState(() {
+          interim = '';
+          draft.text = phrase.text;
+          status = 'Review your phrase';
+        });
+        if (auto && mic && live && !paused) {
+          await deliver(true, false, automatic: true);
+        }
+      }
+    } finally {
+      if (mounted && generation == turn) {
+        setState(() {
+          busy = false;
+          interim = '';
+          recording = false;
+        });
+      } else if (mounted) {
+        setState(() => recording = false);
+      }
+    }
+  }
+
+  Future<void> deliver(bool voice, bool post, {bool automatic = false}) async {
+    final text = draft.text.trim();
+    if (text.isEmpty || paused || !connected) return;
+    final turn = generation;
+    if (!automatic &&
+        !await confirm(
+          post
+              ? (voice ? 'Speak and send to everyone?' : 'Send to everyone?')
+              : 'Speak to the meeting?',
+          text,
+        )) {
+      return;
+    }
+    if (turn != generation || paused || !mounted) return;
+    setState(() => busy = true);
+    var posted = false;
+    try {
+      if (post) {
+        await native.invokeMethod('chat', {'text': text});
+        posted = true;
+      }
+      if (voice && generation == turn && !paused) {
+        await native.invokeMethod('speak', {'text': text});
+      }
+      if (mounted && turn == generation) {
+        setState(() {
+          draft.clear();
+          status = voice
+              ? 'Speech requested${posted ? " · chat submitted" : ""}'
+              : 'Chat submitted to Zoom';
+        });
+      }
+    } on PlatformException catch (e) {
+      message(
+        '${posted ? "Chat submitted. Do not resend. " : ""}${e.message ?? "Delivery failed."}',
+      );
+    } finally {
+      if (mounted && turn == generation) setState(() => busy = false);
+    }
+  }
+
+  Future<void> leave() async {
+    generation++;
+    timer?.cancel();
+    if (!practice && Platform.isAndroid) await native.invokeMethod('leave');
+    if (!mounted) return;
+    setState(() {
+      state = {};
+      workspace = preview = paused = busy = auto = recording = false;
+      practice = true;
+      draft.clear();
+      pass.clear();
+      meeting.clear();
+      interim = status = '';
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context), colors = theme.colorScheme;
+    final pending = state['joining'] == true;
+    final actions = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        FilledButton(
+          onPressed: ready && mic
+              ? () => guard(() => deliver(true, false))
+              : null,
+          child: const Text('Speak'),
+        ),
+        OutlinedButton(
+          onPressed: ready && chat
+              ? () => guard(() => deliver(false, true))
+              : null,
+          child: const Text('Send to chat'),
+        ),
+        OutlinedButton(
+          onPressed: ready && chat && mic
+              ? () => guard(() => deliver(true, true))
+              : null,
+          child: const Text('Both'),
+        ),
+      ],
+    );
+    return PopScope(
+      canPop: !workspace,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) guard(leave);
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text(
+            'SignIt',
+            style: TextStyle(fontWeight: FontWeight.w800),
+          ),
+          actions: [
+            if (workspace)
+              TextButton.icon(
+                onPressed: () => guard(leave),
+                icon: const Icon(Icons.logout),
+                label: Text(practice ? 'Back' : 'Leave'),
+              ),
+          ],
+        ),
+        bottomNavigationBar: workspace
+            ? SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: recording
+                              ? () => guard(
+                                  () => native.invokeMethod<void>('stop'),
+                                )
+                              : busy || paused
+                              ? null
+                              : () => guard(recognize),
+                          icon: Icon(
+                            recording
+                                ? Icons.stop
+                                : Icons.sign_language_outlined,
+                          ),
+                          label: Text(
+                            recording
+                                ? 'Finish'
+                                : live
+                                ? 'Sign clip'
+                                : 'Mock sign',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        onPressed: paused
+                            ? () => setState(() {
+                                paused = false;
+                                status = 'Ready';
+                              })
+                            : pause,
+                        icon: Icon(paused ? Icons.play_arrow : Icons.pause),
+                        label: Text(paused ? 'Resume' : 'Pause'),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            : null,
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 620),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+                children: [
+                  if (!workspace) ...[
+                    Icon(
+                      Icons.sign_language_outlined,
+                      size: 58,
+                      color: colors.primary,
+                      semanticLabel: 'Signing hands',
+                    ),
+                    const SizedBox(height: 18),
+                    Text(
+                      'Join a conversation',
+                      style: theme.textTheme.headlineMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Review each phrase before sharing it with your Zoom meeting.',
+                    ),
+                    const SizedBox(height: 24),
+                    TextField(
+                      controller: meeting,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      decoration: const InputDecoration(
+                        labelText: 'Zoom link or meeting ID',
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: name,
+                      decoration: const InputDecoration(
+                        labelText: 'Your display name',
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: pass,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Passcode, if required',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'For protected links, enter the meeting passcode separately.',
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: live,
+                      onChanged: (v) => setState(() => live = v),
+                      title: const Text('Use IRIS 5 clips'),
+                      subtitle: Text(
+                        live
+                            ? 'Live · requires your backend'
+                            : 'Mock · simulated translation',
+                      ),
+                    ),
+                    if (!live)
+                      CheckboxListTile(
+                        value: fail,
+                        onChanged: (v) => setState(() => fail = v!),
+                        title: const Text('Simulate recognition error'),
+                      ),
+                    FilledButton(
+                      onPressed: () => open(false),
+                      child: const Text('Preview meeting'),
+                    ),
+                    TextButton(
+                      onPressed: () => open(true),
+                      child: const Text('Practice without joining'),
+                    ),
+                    const Text(
+                      'Automated translations can be wrong. Use a qualified interpreter for high-stakes conversations.',
+                    ),
+                  ] else ...[
+                    Text(
+                      practice
+                          ? 'Private practice'
+                          : connected
+                          ? 'Zoom connected'
+                          : pending
+                          ? 'Connecting…'
+                          : 'Meeting preview',
+                      style: theme.textTheme.headlineSmall,
+                    ),
+                    Text(
+                      live
+                          ? 'IRIS 5 · turn-by-turn clips'
+                          : 'MOCK · simulated translation',
+                      style: TextStyle(
+                        color: colors.primary,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(24),
+                      child: ColoredBox(
+                        color: colors.surfaceContainerHighest,
+                        child: AspectRatio(
+                          aspectRatio: large ? 0.83 : 1.55,
+                          child: preview
+                              ? const AndroidView(viewType: 'signit/camera')
+                              : const Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(Icons.videocam_off_outlined, size: 42),
+                                    Text('Camera off'),
+                                  ],
+                                ),
+                        ),
+                      ),
+                    ),
+                    Wrap(
+                      spacing: 6,
+                      children: [
+                        TextButton.icon(
+                          onPressed: busy ? null : () => guard(camera),
+                          icon: const Icon(Icons.videocam_outlined),
+                          label: Text(
+                            preview ? 'Camera off' : 'Preview camera',
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Resize preview and text',
+                          onPressed: () => setState(() => large = !large),
+                          icon: Icon(
+                            large ? Icons.close_fullscreen : Icons.open_in_full,
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (!practice && !connected && !pending) ...[
+                      const Text(
+                        'Join with video and speech off. Zoom receives your name and anything you share. Participants may record or save it. Only join with consent.',
+                      ),
+                      FilledButton(
+                        onPressed: busy ? null : () => guard(join),
+                        child: const Text('Agree and join Zoom'),
+                      ),
+                    ],
+                    if (connected) ...[
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          OutlinedButton(
+                            onPressed: preview && state['video'] == true
+                                ? () => guard(() async {
+                                    await native.invokeMethod(
+                                      'camera',
+                                      !sharing,
+                                    );
+                                    await refresh();
+                                  })
+                                : null,
+                            child: Text(
+                              sharing ? 'Stop sharing video' : 'Share video',
+                            ),
+                          ),
+                          OutlinedButton(
+                            onPressed: state['audio'] == true
+                                ? () => guard(() async {
+                                    if (mic || await permission('audio')) {
+                                      await native.invokeMethod('mic', !mic);
+                                      await refresh();
+                                    }
+                                  })
+                                : null,
+                            child: Text(mic ? 'Mute speech' : 'Enable speech'),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        chat
+                            ? 'Chat audience · Everyone'
+                            : 'Chat to everyone unavailable',
+                      ),
+                      if (live)
+                        SwitchListTile(
+                          value: auto,
+                          onChanged: mic && !paused && !busy
+                              ? (v) => setState(() => auto = v)
+                              : null,
+                          title: const Text('Auto-speak final translations'),
+                          subtitle: const Text(
+                            'Everyone will hear new final phrases without review.',
+                          ),
+                        ),
+                    ],
+                    if (interim.isNotEmpty)
+                      Text(
+                        'Private preview · $interim',
+                        style: theme.textTheme.titleLarge,
+                      ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: draft,
+                      enabled: !busy && !paused,
+                      minLines: 2,
+                      maxLines: 5,
+                      maxLength: 500,
+                      style: TextStyle(fontSize: large ? 26 : 20),
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(
+                        labelText: 'Type or edit your phrase',
+                        hintText: 'Your words appear here',
+                      ),
+                    ),
+                    if (!practice) actions,
+                    if (draft.text.isNotEmpty)
+                      TextButton.icon(
+                        onPressed: busy || paused
+                            ? null
+                            : () => guard(recognize),
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('Re-sign'),
+                      ),
+                  ],
+                  if (status.isNotEmpty)
+                    Semantics(
+                      liveRegion: true,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        child: Text(status, style: theme.textTheme.titleMedium),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
