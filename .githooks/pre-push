@@ -1,0 +1,10 @@
+#!/bin/sh
+# Local safeguard for this private repo. GitHub rulesets would be stronger.
+while read -r local_ref local_sha remote_ref remote_sha
+do
+  case "$remote_ref" in
+    refs/heads/development|refs/heads/staging|refs/heads/main)
+      echo "SignIt promotes through pull requests. Push a feature branch instead." >&2
+      exit 1 ;;
+  esac
+done
