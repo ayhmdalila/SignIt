@@ -12,6 +12,11 @@ import io.flutter.plugin.platform.PlatformViewFactory
 class MainActivity : FlutterActivity() {
     private lateinit var meeting: Meeting
     private val last by lazy { LastMeeting(this) }
+    private val backup by lazy { MeetingBackup(this,last) }
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        if(requestCode == 813) backup.complete(resultCode,data)
+        else super.onActivityResult(requestCode,resultCode,data)
+    }
     private var capture: Capture? = null
     private var permission: MethodChannel.Result? = null
     override fun configureFlutterEngine(engine: FlutterEngine) {
@@ -24,6 +29,11 @@ class MainActivity : FlutterActivity() {
                 override fun create(context: Context, id: Int, args: Any?) =
                     Capture(context,this@MainActivity,meeting.video,meeting.notify).also { capture=it }
             })
+        engine.platformViewsController.registry.registerViewFactory("signit/people",
+            object: PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+                override fun create(context: Context, id: Int, args: Any?) =
+                    People(context,this@MainActivity,meeting)
+            })
         channel.setMethodCallHandler { call,result ->
             fun arg(key:String) = call.argument<String>(key).orEmpty()
             try {
@@ -33,6 +43,10 @@ class MainActivity : FlutterActivity() {
                         if(checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED) result.success(true)
                         else if(permission==null) { permission=result; requestPermissions(arrayOf(p),812) }
                         else result.success(false)
+                        return@setMethodCallHandler
+                    }
+                    "backup", "restore" -> {
+                        backup.pick(call.method == "backup",arg("phrase"),result)
                         return@setMethodCallHandler
                     }
                     "hasLast" -> return@setMethodCallHandler result.success(last.exists())

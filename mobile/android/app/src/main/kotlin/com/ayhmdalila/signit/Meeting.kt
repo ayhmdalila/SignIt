@@ -121,7 +121,14 @@ class Meeting(private val activity: Activity, val notify: (String) -> Unit) :
     private fun publicChat() = !chat.isChatDisabled && chat.meetingAttendeeChatPrivilege in
         listOf(Everyone_Publicly, Everyone_Publicly_And_Privately)
 
-    fun state(): Map<String,Boolean> {
+    private fun others(): List<Long> = if (!connected) emptyList() else
+        service.inMeetingUserList.orEmpty().filter { it != service.myUserID }
+
+    fun remoteIds(): List<Long> = others().filter {
+        service.getUserInfoById(it)?.videoStatus?.isSending == true
+    }.take(4)
+
+    fun state(): Map<String,Any> {
         if (!registered && pending == null && sameSession()) listen()
         if (connected && !mediaStarted) onMeetingStatusChanged(MeetingStatus.MEETING_STATUS_INMEETING, 0, 0)
         if (!connected) {
@@ -131,7 +138,7 @@ class Meeting(private val activity: Activity, val notify: (String) -> Unit) :
                 "waitingHost" to (status == MeetingStatus.MEETING_STATUS_WAITINGFORHOST),
                 "reconnecting" to (status == MeetingStatus.MEETING_STATUS_RECONNECTING))
         }
-        return mapOf("connected" to true, "chat" to publicChat(), "audio" to audioReady,
+        return mapOf("connected" to true, "others" to others().size, "videos" to remoteIds().size, "chat" to publicChat(), "audio" to audioReady,
             "mic" to (audioReady && !audio.isMyAudioMuted && speech.sending),
             "camera" to (video.enabled && !service.inMeetingVideoController.isMyVideoMuted),
             "video" to videoReady)

@@ -5,7 +5,7 @@ An iPhone and Android app that turns American Sign Language (ASL) into live spee
 
 The pitch above describes the target. Before the IRIS 5 build window the repository contained that pitch, an empty ignore file and the 0BSD license. The Flutter shell, Kotlin integration, USB backend and tests are new. No community validation, live meeting, live translation, judge access or iPhone result is claimed here.
 
-The first Android experiment uses a custom Zoom Meeting SDK UI, CameraX front preview and I420 video, an external microphone fed by English device TTS, and meeting-wide chat when permitted. Its mock recognizer corrects a simulated interim phrase. Live mode currently uses short, silent IRIS 5 clips. The server can mint a one-call WebRTC credential, but the mobile realtime transport, captions, participant video, iOS native bridge and keyboard are pending.
+The first Android experiment uses a custom Zoom Meeting SDK UI, CameraX front preview and I420 video, an external microphone fed by English device TTS, and meeting-wide chat when permitted. Its mock recognizer corrects a simulated interim phrase. The Android gallery requests up to four remote Zoom video feeds for display only. In live mode, tap **Open camera**, then **Start signing** and consent. Tap **Finish** or wait up to ten seconds for IRIS 5 clip recognition. A camera preview alone sends nothing to IRIS. The server can mint a one-call WebRTC credential, but the mobile realtime transport, captions, iOS native bridge and keyboard are pending.
 
 ## Windows development
 
@@ -42,7 +42,7 @@ Choose **Practice without joining** for a local mock. Enable the simulated error
 
 ## Rejoining on Android
 
-After reaching the Zoom waiting room or entering a meeting, SignIt remembers one meeting ID, display name and passcode encrypted with Android Keystore in app-private storage excluded from backup. Anyone using the unlocked device can rejoin. **Rejoin last meeting** returns to preview for confirmation. Use **Forget last meeting** beside it to delete the saved details. The first meeting after installing this update requires manual entry.
+After reaching the Zoom waiting room or entering a meeting, SignIt remembers one meeting ID, display name and passcode encrypted with Android Keystore in app-private storage excluded from backup. Anyone using the unlocked device can rejoin. **Rejoin last meeting** returns to preview for confirmation. Use **Forget last meeting** beside it to delete the saved details. Before uninstalling, choose **Back up meeting** and save the encrypted file in Documents with a strong, unique passphrase. After reinstalling, use **Restore meeting** with that passphrase and file. Forgetting the local meeting leaves separate backups intact. Delete those through Files. An in-place APK update retains the existing cache.
 
 ## Privacy and physical acceptance
 
