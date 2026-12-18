@@ -6,7 +6,9 @@ const env={ZOOM_CLIENT_ID:'example',ZOOM_CLIENT_SECRET:'dummy'};
 test('native Zoom token is short-lived and does not expose the secret',()=>{
  const token=meetingToken(env,'123456789',500);
  const body=JSON.parse(Buffer.from(token.split('.')[1],'base64url'));
- assert.equal(body.exp-body.iat,1800);
+ assert.equal(body.iat,470);
+ assert.equal(body.exp-500,3600);
+ assert.ok(body.exp-(500+60)>=1800);
  assert.equal(body.appKey,'example');
  assert.equal(body.tokenExp,body.exp);
  assert.equal(JSON.stringify(body).includes('dummy'),false);

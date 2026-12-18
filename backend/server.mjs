@@ -6,7 +6,7 @@ const maxBytes = 8 * 1024 * 1024;
 const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
 
 export function meetingToken(env, meetingId, now = Math.floor(Date.now()/1000)) {
-  const iat = now - 30, exp = iat + 1800;
+  const iat = now - 30, exp = now + 3600;
   const body = encode({alg:'HS256',typ:'JWT'}) + '.' +
     encode({appKey:env.ZOOM_CLIENT_ID,mn:meetingId,role:0,iat,exp,tokenExp:exp});
   return body + '.' + createHmac('sha256',env.ZOOM_CLIENT_SECRET).update(body).digest('base64url');
