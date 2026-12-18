@@ -1,12 +1,16 @@
 package com.ayhmdalila.signit
 
 import android.app.Activity
+import android.os.Handler
+import android.os.Looper
 import us.zoom.sdk.*
 import us.zoom.sdk.InMeetingChatController.MobileRTCMeetingChatPrivilege.*
 import us.zoom.sdk.MobileRTCSDKError.SDKERR_SUCCESS
 
 class Meeting(private val activity: Activity, val notify: (String) -> Unit) :
     ZoomSDKInitializeListener, MeetingServiceListener {
+    // Zoom may hold its native lock during callbacks. Always enqueue SDK re-entry.
+    private val main = Handler(Looper.getMainLooper())
     private val sdk get() = ZoomSDK.getInstance()
     private var pending: JoinMeetingParams? = null
     val speech = Speech(activity, notify)
@@ -53,8 +57,8 @@ class Meeting(private val activity: Activity, val notify: (String) -> Unit) :
     }
 
     override fun onZoomSDKInitializeResult(error: Int, detail: Int) {
-        activity.runOnUiThread {
-            if (pending == null) return@runOnUiThread
+        main.post {
+            if (pending == null || activity.isFinishing || activity.isDestroyed) return@post
             if (error == 0) begin() else {
                 pending = null
                 notify("Zoom initialization failed ($error / $detail)")
@@ -90,12 +94,12 @@ class Meeting(private val activity: Activity, val notify: (String) -> Unit) :
 
     override fun onMeetingParameterNotification(parameter: MeetingParameter?) = Unit
     override fun onMeetingStatusChanged(status: MeetingStatus, error: Int, detail: Int) {
-        activity.runOnUiThread {
-            if (!registered) return@runOnUiThread
+        main.post {
+            if (!registered || activity.isFinishing || activity.isDestroyed) return@post
             val current = sdk.meetingService.meetingStatus
-            if (current in activeStates && current != status) return@runOnUiThread
+            if (current in activeStates && current != status) return@post
             if (status == MeetingStatus.MEETING_STATUS_INMEETING) {
-                if (mediaStarted) return@runOnUiThread
+                if (mediaStarted) return@post
                 mediaStarted = true
                 val mic = audioSource.setExternalAudioSource(speech)
                 audioReady = mic == MobileRTCRawDataError.MobileRTCRawData_Success
