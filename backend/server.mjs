@@ -49,8 +49,8 @@ export function server(env, request = fetch) {
       const upstream = await request('https://api.sign-speak.com/v1/' +
           (live ? 'realtime/client_secrets' : 'sign/translations'), {
         method:'POST', signal:AbortSignal.timeout(45000),
-        headers:{Authorization:'Bearer '+env.SIGN_SPEAK_API_KEY,'Content-Type':'application/json'},
-        body:JSON.stringify(live ? {session:{modalities:['slr'],slr:{model}}} :
+        headers:{...(live?{'Sign-Speak-Beta':'sign-activity-detection'}:{}),Authorization:'Bearer '+env.SIGN_SPEAK_API_KEY,'Content-Type':'application/json'},
+        body:JSON.stringify(live ? {session:{modalities:['slr'],slr:{model,fps:15,sign_activity_detection:{enabled:true,autotrigger:true}}}} :
           {model,input:{data:data.toString('base64'),mime_type:'video/mp4'}})
       });
       if(!upstream.ok) return fail(502,'Sign-Speak request failed ('+upstream.status+')');
@@ -60,7 +60,7 @@ export function server(env, request = fetch) {
           return fail(504,'Translation timed out');
         await new Promise(resolve=>setTimeout(resolve,1000));
         const poll = await request('https://api.sign-speak.com/v1/sign/translations/'+result.id,{
-          headers:{Authorization:'Bearer '+env.SIGN_SPEAK_API_KEY},signal:AbortSignal.timeout(10000)
+          headers:{...(live?{'Sign-Speak-Beta':'sign-activity-detection'}:{}),Authorization:'Bearer '+env.SIGN_SPEAK_API_KEY},signal:AbortSignal.timeout(10000)
         });
         if(!poll.ok) return fail(502,'Sign-Speak status failed ('+poll.status+')');
         result = await poll.json();
@@ -68,7 +68,10 @@ export function server(env, request = fetch) {
       if(!live && result.status !== 'completed') return fail(502,'Recognition did not complete');
       const value = live ? result.client_secret?.value : result.text;
       if(typeof value !== 'string' || !value.trim()) return fail(502,'No usable Sign-Speak result');
-      return reply(200,live ? {clientSecret:value} : {text:value});
+      if(live && result.session?.slr?.sign_activity_detection?.autotrigger!==true)
+        return fail(502,'Automatic recognition unavailable for this session');
+      const iceServers=(result.ice_servers??[]).map(({urls,username,credential})=>({urls,username,credential}));
+      return reply(200,live ? {clientSecret:value,iceServers} : {text:value,seconds:result.usage?.input_seconds});
     } catch { return fail(502,'Service unavailable or timed out'); }
   });
 }

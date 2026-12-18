@@ -5,6 +5,15 @@ import 'package:signit/main.dart';
 import 'package:signit/recognition.dart';
 
 void main() {
+  test('Demo top-ups keep detection separate from known usage', () {
+    final w = Wallet()
+      ..add(teams: 60, messages: 2, recognition: 30, detection: 90)
+      ..add(credits: 10);
+    expect(w.microsoft, closeTo(.0056, .00001));
+    expect(w.iris, .25);
+    expect(w.detection, 90);
+    expect(w.credits, 10);
+  });
   testWidgets('Rejoin restores details but waits for explicit consent', (
     tester,
   ) async {

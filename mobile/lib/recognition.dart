@@ -8,7 +8,14 @@ class ServiceError implements Exception {
   const ServiceError(this.message);
 }
 
-Future<String> request(String path, List<int> body, String field) async {
+Future<String> request(String path, List<int> body, String field) async =>
+    (await providerRequest(path, body, field))[field] as String;
+
+Future<Map<String, dynamic>> providerRequest(
+  String path,
+  List<int> body,
+  String field,
+) async {
   const url = String.fromEnvironment(
     'BACKEND_URL',
     defaultValue: 'http://127.0.0.1:8787',
@@ -28,7 +35,7 @@ Future<String> request(String path, List<int> body, String field) async {
     if (response.statusCode != 200 || json[field] is! String) {
       throw ServiceError(json['error'] ?? 'Request failed.');
     }
-    return json[field];
+    return json as Map<String, dynamic>;
   } on ServiceError {
     rethrow;
   } catch (_) {
@@ -59,10 +66,16 @@ class Mock implements Recognizer {
 }
 
 class Iris implements Recognizer {
+  final void Function(double)? onUsage;
+  Iris({this.onUsage});
   @override
   Stream<Phrase> recognize(Uint8List? clip) async* {
     if (clip == null) throw const ServiceError('Record a clip first.');
-    yield (text: await request('clip', clip, 'text'), finalResult: true);
+    final data = await providerRequest('clip', clip, 'text');
+    if (data['seconds'] is num) {
+      onUsage?.call((data['seconds'] as num).toDouble());
+    }
+    yield (text: data['text'] as String, finalResult: true);
   }
 }
 

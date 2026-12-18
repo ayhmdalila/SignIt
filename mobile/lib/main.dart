@@ -7,6 +7,9 @@ import 'package:flutter/services.dart';
 
 import 'recognition.dart';
 
+part 'stream.dart';
+part 'usage.dart';
+
 void main() => runApp(const SignIt());
 
 class SignIt extends StatelessWidget {
@@ -51,6 +54,35 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
       name = TextEditingController(),
       pass = TextEditingController(),
       draft = TextEditingController();
+  final wallet = Wallet();
+  bool streaming = false,
+      streamConsent = false,
+      waitingCamera = false,
+      handsFree = true,
+      resumeStream = false,
+      teams = false;
+  int streamId = 0;
+  double counted = 0;
+  String streamLabel = '';
+  final streamClock = Stopwatch(), teamsClock = Stopwatch();
+  final received = <String>{};
+  final stops = <String, int>{};
+  final queue = <String>[];
+  void update(VoidCallback fn) {
+    if (mounted) setState(fn);
+  }
+
+  void advance() {
+    draft.text = queue.isEmpty ? '' : queue.removeAt(0);
+  }
+
+  void meterTeams() {
+    if (teamsClock.isRunning) {
+      wallet.add(teams: teamsClock.elapsedMilliseconds / 1000);
+      teamsClock.reset();
+    }
+  }
+
   bool live =
       const String.fromEnvironment('IRIS_MODE', defaultValue: 'mock') == 'live';
   bool workspace = false,
@@ -164,10 +196,16 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
       final found = await native.invokeMethod<bool>("hasLast");
       if (mounted && found == true) setState(() => hasLast = true);
     });
+    if (Platform.isAndroid) guard(wallet.load);
     native.setMethodCallHandler((call) async {
+      if (call.method == 'iris') {
+        await guard(() => irisEvent(call.arguments as Map));
+        return;
+      }
       if (mounted && call.method == 'status') {
         if (call.arguments.toString().startsWith('Preview ready')) {
           cameraReady = true;
+          if (waitingCamera) guard(startStream);
         }
         message(call.arguments as String);
         await refresh();
@@ -178,6 +216,9 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
   @override
   void dispose() {
     timer?.cancel();
+    endStream();
+    meterTeams();
+    teamsClock.stop();
     native.setMethodCallHandler(null);
     WidgetsBinding.instance.removeObserver(this);
     for (final c in [meeting, name, pass, draft]) {
@@ -211,6 +252,10 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
     }
     setState(() {
       state = data;
+      if (!mic && auto) {
+        auto = false;
+        guard(() => native.invokeMethod<void>('cancelSpeech'));
+      }
       if ((connected || data["joining"] == true) &&
           status == "Zoom join failed (101)") {
         status = "";
@@ -256,6 +301,7 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
   Future<void> camera() async {
     cameraReady = false;
     if (preview) {
+      if (streaming || waitingCamera) pause();
       if (sharing) await native.invokeMethod('camera', false);
       setState(() => preview = false);
       return;
@@ -311,6 +357,10 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
   }
 
   void pause() {
+    if (!paused) resumeStream = streaming || waitingCamera;
+    endStream();
+    meterTeams();
+    teamsClock.stop();
     generation++;
     setState(() {
       auto = false;
@@ -343,6 +393,10 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
       ) ??
       false;
   Future<void> recognize() async {
+    if (live && handsFree) {
+      await startStream();
+      return;
+    }
     if (live && !preview) {
       await camera();
       return;
@@ -384,7 +438,9 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
           status = 'Translating with IRIS 5…';
         });
       }
-      final Recognizer engine = live ? Iris() : Mock(fail: fail);
+      final Recognizer engine = live
+          ? Iris(onUsage: (s) => wallet.add(recognition: s))
+          : Mock(fail: fail);
       await for (final phrase in engine.recognize(bytes)) {
         if (!mounted || generation != turn) return;
         if (!phrase.finalResult) {
@@ -445,7 +501,7 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
       }
       if (mounted && turn == generation) {
         setState(() {
-          draft.clear();
+          advance();
           status = voice
               ? 'Speech requested${posted ? " · chat submitted" : ""}'
               : 'Chat submitted to Zoom';
@@ -461,6 +517,12 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
   }
 
   Future<void> leave() async {
+    endStream();
+    meterTeams();
+    teamsClock.stop();
+    teams = false;
+    queue.clear();
+    streamConsent = resumeStream = false;
     sessionId++;
     joiningDetails = null;
     clipConsent = cameraReady = false;
@@ -519,6 +581,12 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
             style: TextStyle(fontWeight: FontWeight.w800),
           ),
           actions: [
+            if (!workspace)
+              TextButton.icon(
+                onPressed: () => guard(() => showWallet(context, wallet)),
+                icon: const Icon(Icons.account_balance_wallet_outlined),
+                label: const Text('Usage'),
+              ),
             if (workspace)
               TextButton.icon(
                 onPressed: () => guard(leave),
@@ -540,7 +608,11 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
                           padding: const EdgeInsets.only(bottom: 8),
                           child: Text(
                             paused
-                                ? 'Paused'
+                                ? status
+                                : streaming
+                                ? (interim.isNotEmpty
+                                      ? 'Private · $interim'
+                                      : streamLabel)
                                 : recording
                                 ? 'Recording · Finish to translate'
                                 : busy
@@ -551,6 +623,8 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
                                 ? status
                                 : !live
                                 ? 'Simulation only · Camera signing is off'
+                                : handsFree
+                                ? 'Tap Start live once for automatic detection'
                                 : !preview
                                 ? 'Open your camera to sign'
                                 : !cameraReady
@@ -567,7 +641,18 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
                         children: [
                           Expanded(
                             child: FilledButton.icon(
-                              onPressed: recording
+                              onPressed: streaming || waitingCamera
+                                  ? () => setState(() {
+                                      endStream();
+                                      auto = false;
+                                      guard(
+                                        () => native.invokeMethod<void>(
+                                          'cancelSpeech',
+                                        ),
+                                      );
+                                      status = 'Translation off';
+                                    })
+                                  : recording
                                   ? () => guard(
                                       () => native.invokeMethod<void>('stop'),
                                     )
@@ -580,7 +665,11 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
                                     : Icons.sign_language_outlined,
                               ),
                               label: Text(
-                                recording
+                                streaming || waitingCamera
+                                    ? 'Stop live'
+                                    : live && handsFree
+                                    ? 'Start live'
+                                    : recording
                                     ? 'Finish'
                                     : live
                                     ? (!preview
@@ -595,10 +684,14 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
                           const SizedBox(width: 8),
                           OutlinedButton.icon(
                             onPressed: paused
-                                ? () => setState(() {
-                                    paused = false;
-                                    status = 'Ready';
-                                  })
+                                ? () {
+                                    setState(() {
+                                      paused = false;
+                                      status = 'Ready';
+                                    });
+                                    if (teams) teamsClock.start();
+                                    if (resumeStream) guard(startStream);
+                                  }
                                 : pause,
                             icon: Icon(paused ? Icons.play_arrow : Icons.pause),
                             label: Text(paused ? 'Resume' : 'Pause'),
@@ -636,6 +729,11 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
                       const SizedBox(height: 8),
                       const Text(
                         'Review each phrase before sharing it with your Zoom meeting.',
+                      ),
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.groups_outlined),
+                        label: const Text('Microsoft Teams'),
+                        onPressed: () => guard(teamsOptions),
                       ),
                       if (hasLast) ...[
                         const SizedBox(height: 16),
@@ -710,13 +808,24 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
                         contentPadding: EdgeInsets.zero,
                         value: live,
                         onChanged: (v) => setState(() => live = v),
-                        title: const Text('Use IRIS 5 clips'),
+                        title: const Text('Use IRIS 5'),
                         subtitle: Text(
                           live
                               ? 'Live · requires your backend'
                               : 'Mock · simulated translation',
                         ),
                       ),
+                      if (live)
+                        SwitchListTile(
+                          value: handsFree,
+                          onChanged: (v) => setState(() => handsFree = v),
+                          title: const Text('Hands-free translation'),
+                          subtitle: Text(
+                            handsFree
+                                ? 'Automatic start and stop · Pause anytime'
+                                : 'Manual clips · Finish each turn',
+                          ),
+                        ),
                       if (!live)
                         CheckboxListTile(
                           value: fail,
@@ -737,7 +846,9 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
                     ] else ...[
                       Text(
                         practice
-                            ? 'Private practice'
+                            ? (teams
+                                  ? 'Teams demo · Offline lobby'
+                                  : 'Private practice')
                             : connected
                             ? 'Zoom connected'
                             : state['waitingRoom'] == true
@@ -753,7 +864,9 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
                       ),
                       Text(
                         live
-                            ? 'IRIS 5 · turn-by-turn clips'
+                            ? (handsFree
+                                  ? 'IRIS 5 · Hands-free'
+                                  : 'IRIS 5 · turn-by-turn clips')
                             : 'MOCK · simulated translation',
                         style: TextStyle(
                           color: colors.primary,
@@ -859,12 +972,7 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
                             ),
                             OutlinedButton(
                               onPressed: state['audio'] == true
-                                  ? () => guard(() async {
-                                      if (mic || await permission('audio')) {
-                                        await native.invokeMethod('mic', !mic);
-                                        await refresh();
-                                      }
-                                    })
+                                  ? () => guard(() => enableSpeech(!mic))
                                   : null,
                               child: Text(
                                 mic ? 'Mute speech' : 'Enable speech',
@@ -880,15 +988,17 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
                         if (live)
                           SwitchListTile(
                             value: auto,
-                            onChanged: mic && !paused && !busy
-                                ? (v) => setState(() => auto = v)
-                                : null,
+                            onChanged: (v) => guard(() => setAutomatic(v)),
                             title: const Text('Auto-speak final translations'),
                             subtitle: const Text(
                               'Everyone will hear new final phrases without review.',
                             ),
                           ),
                       ],
+                      if (streaming &&
+                          status.isNotEmpty &&
+                          !status.startsWith('Preview ready'))
+                        Text(status),
                       if (interim.isNotEmpty)
                         Text(
                           'Private preview · $interim',
@@ -910,11 +1020,39 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
                         ),
                       ),
                       if (!practice) actions,
+                      if (teams) ...[
+                        const Text(
+                          'Simulated Teams time and messages only. No delivery. Live IRIS still uses provider minutes.',
+                        ),
+                        OutlinedButton(
+                          onPressed: ready
+                              ? () => setState(() {
+                                  meterTeams();
+                                  wallet.add(messages: 1);
+                                  advance();
+                                  status = 'Simulated message · Nothing sent';
+                                })
+                              : null,
+                          child: const Text('Simulate Teams chat'),
+                        ),
+                      ],
+                      if (queue.isNotEmpty || draft.text.isNotEmpty)
+                        TextButton(
+                          onPressed: busy ? null : () => setState(advance),
+                          child: Text(
+                            queue.isEmpty
+                                ? 'Discard phrase'
+                                : 'Next phrase (${queue.length} waiting)',
+                          ),
+                        ),
                       if (draft.text.isNotEmpty)
                         TextButton.icon(
                           onPressed: busy || paused
                               ? null
-                              : () => guard(recognize),
+                              : () {
+                                  if (live && handsFree) setState(draft.clear);
+                                  guard(recognize);
+                                },
                           icon: const Icon(Icons.refresh),
                           label: const Text('Re-sign'),
                         ),

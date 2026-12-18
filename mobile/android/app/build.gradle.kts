@@ -32,6 +32,7 @@ android {
 }
 
 dependencies {
+    implementation("io.github.webrtc-sdk:android-prefixed:150.7871.10")
     for (module in listOf("camera2", "lifecycle", "view", "video")) {
         implementation("androidx.camera:camera-$module:1.5.2")
     }

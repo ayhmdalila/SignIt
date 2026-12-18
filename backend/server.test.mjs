@@ -56,6 +56,11 @@ test('failed jobs cannot return partial text as final',async t=>{
 });
 test('realtime mint only returns the ephemeral credential',async t=>{
  const reply=await post(t,{IRIS_MODE:'live',SIGN_SPEAK_API_KEY:'fake'},'/realtime','',
-   async()=>Response.json({client_secret:{value:'one-call'},private:'ignored'}));
- assert.deepEqual(reply,[200,{clientSecret:'one-call'}]);
+   async(url,options)=>{
+     assert.equal(options.headers['Sign-Speak-Beta'],'sign-activity-detection');
+     const {session}=JSON.parse(options.body);
+     assert.deepEqual(session.slr.sign_activity_detection,{enabled:true,autotrigger:true});
+     return Response.json({session,client_secret:{value:'one-call'},private:'ignored'});
+   });
+ assert.deepEqual(reply,[200,{clientSecret:'one-call',iceServers:[]}]);
 });

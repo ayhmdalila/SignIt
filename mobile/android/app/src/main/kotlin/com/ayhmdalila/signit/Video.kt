@@ -14,6 +14,7 @@ import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 
 class Video : ZoomSDKVideoSource {
+    @Volatile var iris: IrisSession? = null
     @Volatile private var sender: ZoomSDKVideoSender? = null
     @Volatile private var running = false
     @Volatile var enabled = false
@@ -25,7 +26,7 @@ class Video : ZoomSDKVideoSource {
     private var buffer = ByteBuffer.allocateDirect(0)
     fun frame(image: ImageProxy) {
         try {
-            if(!running || !enabled) return
+            if((!running || !enabled) && iris?.wantsFrame()!=true) return
             val size = image.width*image.height*3/2
             if(buffer.capacity()!=size) buffer=ByteBuffer.allocateDirect(size)
             buffer.clear()
@@ -40,6 +41,7 @@ class Video : ZoomSDKVideoSource {
                 }
             }
             buffer.flip()
+            iris?.frame(buffer,image.width,image.height,image.imageInfo.rotationDegrees,image.imageInfo.timestamp)
             if(enabled && running) sender?.sendVideoFrame(buffer,image.width,image.height,size,image.imageInfo.rotationDegrees)
         } finally { image.close() }
     }

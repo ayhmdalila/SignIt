@@ -138,7 +138,7 @@ class Meeting(private val activity: Activity, val notify: (String) -> Unit) :
                 "waitingHost" to (status == MeetingStatus.MEETING_STATUS_WAITINGFORHOST),
                 "reconnecting" to (status == MeetingStatus.MEETING_STATUS_RECONNECTING))
         }
-        return mapOf("connected" to true, "others" to others().size, "videos" to remoteIds().size, "chat" to publicChat(), "audio" to audioReady,
+        return mapOf("connected" to true, "others" to others().size, "videos" to remoteIds().size, "chat" to publicChat(), "audio" to audioReady, "voip" to audio.isAudioConnected, "muted" to audio.isMyAudioMuted,
             "mic" to (audioReady && !audio.isMyAudioMuted && speech.sending),
             "camera" to (video.enabled && !service.inMeetingVideoController.isMyVideoMuted),
             "video" to videoReady)
@@ -158,6 +158,11 @@ class Meeting(private val activity: Activity, val notify: (String) -> Unit) :
     fun mic(on:Boolean) {
         check(connected && audioReady) { "External microphone unavailable." }
         if(!on) speech.cancel()
+        if (on && !audio.isAudioConnected) {
+            val result = audio.connectAudioWithVoIP()
+            check(result == SDKERR_SUCCESS) { "Zoom audio connection failed ($result)" }
+            return
+        }
         check(!on || audio.canUnmuteMyAudio()) { "Host has disabled unmuting." }
         val code = audio.muteMyAudio(!on)
         check(code == SDKERR_SUCCESS) { "Audio control failed ($code)" }

@@ -11,6 +11,7 @@ import io.flutter.plugin.platform.PlatformViewFactory
 
 class MainActivity : FlutterActivity() {
     private lateinit var meeting: Meeting
+    private lateinit var iris: IrisSession
     private val last by lazy { LastMeeting(this) }
     private val backup by lazy { MeetingBackup(this,last) }
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
@@ -24,6 +25,8 @@ class MainActivity : FlutterActivity() {
         cacheDir.listFiles()?.filter { it.name.startsWith("signit-") && it.extension=="mp4" }?.forEach { it.delete() }
         val channel = MethodChannel(engine.dartExecutor.binaryMessenger,"signit/meeting")
         meeting=Meeting(this) { text -> runOnUiThread { channel.invokeMethod("status",text) } }
+        iris = IrisSession(this) { channel.invokeMethod("iris",it) }
+        meeting.video.iris=iris
         engine.platformViewsController.registry.registerViewFactory("signit/camera",
             object: PlatformViewFactory(StandardMessageCodec.INSTANCE) {
                 override fun create(context: Context, id: Int, args: Any?) =
@@ -38,6 +41,13 @@ class MainActivity : FlutterActivity() {
             fun arg(key:String) = call.argument<String>(key).orEmpty()
             try {
                 when(call.method) {
+                    "stream" -> iris.start(checkNotNull(call.argument<Int>("turn")),arg("token"),
+                        call.argument<List<Map<String,Any?>>>("ice") ?: emptyList())
+                    "endStream" -> iris.stop()
+                    "cancelSpeech" -> meeting.speech.cancel()
+                    "loadUsage" -> return@setMethodCallHandler result.success(getSharedPreferences("usage",0).getString("demo",null))
+                    "saveUsage" -> getSharedPreferences("usage",0).edit().putString("demo",arg("data")).apply()
+                    "teams" -> startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(arg("url"))))
                     "permission" -> {
                         val p=if(arg("kind")=="camera") Manifest.permission.CAMERA else Manifest.permission.RECORD_AUDIO
                         if(checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED) result.success(true)
@@ -64,8 +74,8 @@ class MainActivity : FlutterActivity() {
                     "mic" -> meeting.mic(call.arguments==true)
                     "chat" -> meeting.send(arg("text"))
                     "speak" -> meeting.speak(arg("text"))
-                    "pause" -> meeting.speech.cancel()
-                    "leave" -> meeting.leave()
+                    "pause" -> { iris.stop(); meeting.speech.cancel() }
+                    "leave" -> { iris.stop(); meeting.leave() }
                     else -> return@setMethodCallHandler result.notImplemented()
                 }
                 result.success(null)
@@ -79,11 +89,13 @@ class MainActivity : FlutterActivity() {
     }
     override fun onStop() {
         if(::meeting.isInitialized) { meeting.video.enabled=false; meeting.speech.cancel() }
+        if(::iris.isInitialized) iris.stop()
         capture?.stop()
         super.onStop()
     }
     override fun onDestroy() {
         if(::meeting.isInitialized) { meeting.leave(); meeting.speech.close() }
+        if(::iris.isInitialized) iris.shutdown()
         super.onDestroy()
     }
 }
