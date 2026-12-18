@@ -16,12 +16,12 @@ $env:ANDROID_HOME='D:\Android\Sdk'
 $env:JAVA_HOME='D:\Android\Android Studio\jbr'
 $env:Path="D:\Android\Flutter SDK\flutter\flutter\bin;$env:JAVA_HOME\bin;$env:ANDROID_HOME\platform-tools;$env:Path"
 adb get-state
-adb reverse tcp:8787 tcp:8787
+.\backend\usb.ps1 -Once
 if (!(Test-Path backend/.env)) { Copy-Item backend/.env.example backend/.env }
 node --env-file=backend/.env backend/server.mjs
 ```
 
-Leave that terminal running. Use another terminal with the same session paths for the client.
+Leave that terminal running. ADB can drop the port mapping when the cable disconnects. In a separate PowerShell terminal with the same SDK paths, run `.\backend\usb.ps1` from the repository root to restore forwarding whenever the same phone reconnects. Ctrl+C stops the watcher. Use `-Once` for one repair. Use another terminal with the same session paths for the client.
 
 ```powershell
 node --test backend/server.test.mjs
