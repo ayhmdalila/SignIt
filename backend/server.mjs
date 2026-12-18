@@ -5,10 +5,10 @@ import { pathToFileURL } from 'node:url';
 const maxBytes = 8 * 1024 * 1024;
 const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
 
-export function meetingToken(env, now = Math.floor(Date.now()/1000)) {
+export function meetingToken(env, meetingId, now = Math.floor(Date.now()/1000)) {
   const iat = now - 30, exp = iat + 1800;
   const body = encode({alg:'HS256',typ:'JWT'}) + '.' +
-    encode({appKey:env.ZOOM_CLIENT_ID,iat,exp,tokenExp:exp});
+    encode({appKey:env.ZOOM_CLIENT_ID,mn:meetingId,role:0,iat,exp,tokenExp:exp});
   return body + '.' + createHmac('sha256',env.ZOOM_CLIENT_SECRET).update(body).digest('base64url');
 }
 
@@ -32,11 +32,12 @@ export function server(env, request = fetch) {
       }
       const data = Buffer.concat(chunks);
       if(req.url === '/zoom') {
-        if(!env.ZOOM_CLIENT_ID || !env.ZOOM_CLIENT_SECRET || !env.ZOOM_MEETING_ID)
-          return fail(503,'Zoom development credentials or meeting ID missing');
-        if(!/^\d{9,11}$/.test(env.ZOOM_MEETING_ID) || data.toString() !== env.ZOOM_MEETING_ID)
-          return fail(403,'Use the configured test meeting');
-        return reply(200,{jwt:meetingToken(env)});
+        if(!env.ZOOM_CLIENT_ID || !env.ZOOM_CLIENT_SECRET)
+          return fail(503,'Zoom development credentials missing');
+        const meetingId = data.toString();
+        if(!/^\d{9,11}$/.test(meetingId))
+          return fail(400,'Enter a 9 to 11 digit Zoom meeting ID');
+        return reply(200,{jwt:meetingToken(env,meetingId)});
       }
       if(!['/clip','/realtime'].includes(req.url)) return fail(404,'Unknown request');
       if(env.IRIS_MODE !== 'live') return fail(409,'Live recognition disabled on server');

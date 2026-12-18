@@ -36,7 +36,7 @@ Choose **Practice without joining** for a local mock. Enable the simulated error
 
 ## Provider setup
 
-* Create a [Zoom Marketplace General App](https://developers.zoom.us/docs/meeting-sdk/get-credentials/) under the host account and enable Meeting SDK under Embed. Keep development credentials in the ignored backend environment file. Set ZOOM_CLIENT_ID, ZOOM_CLIENT_SECRET and the numeric ZOOM_MEETING_ID. Host from regular Zoom under that account. The Android app joins as a participant. Use the actual meeting passcode separately for protected links. External hosting needs separate review and authorization.
+* Create a [Zoom Marketplace General App](https://developers.zoom.us/docs/meeting-sdk/get-credentials/) under the host account and enable Meeting SDK under Embed. Keep development credentials in the ignored backend environment file. Set ZOOM_CLIENT_ID and ZOOM_CLIENT_SECRET once. Enter each meeting ID or Zoom link in SignIt. The backend issues a participant token for the requested meeting. Host from regular Zoom under that account. The Android app joins as a participant. Use the actual meeting passcode separately for protected links. External hosting needs separate review and authorization.
 * Set SIGN_SPEAK_API_KEY and IRIS_MODE=live **only on the server** for the [IRIS 5 API](https://docs.sign-speak.com/). Restart after configuration changes. Test one authorized phrase before consuming more credits. The clip endpoint accepts MP4 up to 8 MiB and polls for the final translation. It never substitutes mock results.
 * This listener is for a trusted development computer and phone only. Other local software can access it. Never tunnel, publish or bind it to a public interface. Stop with Ctrl+C and remove the USB mapping with `adb reverse --remove tcp:8787`. Release builds need HTTPS and a separately secured backend.
 
@@ -44,7 +44,7 @@ Choose **Practice without joining** for a local mock. Enable the simulated error
 
 Camera preview starts on request. Sharing video to Zoom and sending a silent clip to Sign-Speak are separate actions. Clips use app-private temporary storage and are deleted after capture with startup cleanup for interrupted sessions. Translation requests leave the device. Provider results and associated media [may remain for 30 days](https://docs.sign-speak.com/guides/jobs). Pausing cannot undo an upload or recall delivered speech or chat. Participants and Zoom may save meeting content. Use only permitted material. No app transcript history or content logging is intended. Use a qualified interpreter for high-stakes conversations.
 
-1. With two consenting participants, join the configured test meeting. Confirm video and speech start off. Check denied permissions and typed input.
+1. With two consenting participants, join a test meeting hosted under the developer account. Confirm video and speech start off. Check denied permissions and typed input.
 2. Enable synthesized speech with an offline English voice. Verify the remote participant hears one confirmed phrase, no ambient microphone and no interim text. Check pause and host mute.
 3. Confirm Everyone before posting. Verify exactly one correct message on the other client. Restrict chat to host only, then disable it. Both public send controls must be unavailable. Reconnect and verify no replay.
 4. Share the front camera. Check orientation and framing remotely. Verify stopping sharing and backgrounding cut the video feed.

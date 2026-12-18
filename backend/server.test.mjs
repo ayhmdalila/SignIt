@@ -2,9 +2,9 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {server,meetingToken} from './server.mjs';
 import {request} from 'node:http';
-const env={ZOOM_CLIENT_ID:'example',ZOOM_CLIENT_SECRET:'dummy',ZOOM_MEETING_ID:'123456789'};
+const env={ZOOM_CLIENT_ID:'example',ZOOM_CLIENT_SECRET:'dummy'};
 test('native Zoom token is short-lived and does not expose the secret',()=>{
- const token=meetingToken(env,500);
+ const token=meetingToken(env,'123456789',500);
  const body=JSON.parse(Buffer.from(token.split('.')[1],'base64url'));
  assert.equal(body.exp-body.iat,1800);
  assert.equal(body.appKey,'example');
@@ -22,9 +22,16 @@ async function post(t,config,path,data,upstream,extra={}){
  });req.on('error',reject);req.end(data);
  });
 }
-test('rejects browser requests and unexpected meetings',async t=>{
+test('rejects browser requests and malformed IDs and accepts changing meetings',async t=>{
  assert.equal((await post(t,env,'/zoom','123456789',undefined,{origin:'https://example.org'}))[0],403);
- assert.equal((await post(t,env,'/zoom','999999999'))[0],403);
+ assert.equal((await post(t,env,'/zoom','12345abc9'))[0],400);
+ for(const id of ['999999999','12345678901']){
+   const [status,{jwt}]=await post(t,env,'/zoom',id);
+   assert.equal(status,200);
+   const claims=JSON.parse(Buffer.from(jwt.split('.')[1],'base64url'));
+   assert.equal(claims.mn,id);
+   assert.equal(claims.role,0);
+ }
  assert.equal((await post(t,env,'/zoom','123456789'))[0],200);
 });
 test('mock and missing credentials fail closed',async t=>{
