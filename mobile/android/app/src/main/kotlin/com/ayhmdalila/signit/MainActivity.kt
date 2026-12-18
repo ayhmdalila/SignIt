@@ -11,6 +11,7 @@ import io.flutter.plugin.platform.PlatformViewFactory
 
 class MainActivity : FlutterActivity() {
     private lateinit var meeting: Meeting
+    private val last by lazy { LastMeeting(this) }
     private var capture: Capture? = null
     private var permission: MethodChannel.Result? = null
     override fun configureFlutterEngine(engine: FlutterEngine) {
@@ -34,6 +35,10 @@ class MainActivity : FlutterActivity() {
                         else result.success(false)
                         return@setMethodCallHandler
                     }
+                    "hasLast" -> return@setMethodCallHandler result.success(last.exists())
+                    "last" -> return@setMethodCallHandler result.success(last.read())
+                    "forget" -> last.forget()
+                    "saveLast" -> last.save(arg("id"),arg("name"),arg("pass"))
                     "join" -> meeting.join(arg("jwt"),arg("id"),arg("pass"),arg("name"))
                     "state" -> return@setMethodCallHandler result.success(meeting.state())
                     "start" -> {

@@ -1,9 +1,41 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:signit/main.dart';
 import 'package:signit/recognition.dart';
 
 void main() {
+  testWidgets('Rejoin restores details but waits for explicit consent', (
+    tester,
+  ) async {
+    const channel = MethodChannel('signit/meeting');
+    final calls = <String>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      if (call.method == 'hasLast') return true;
+      if (call.method == 'last') {
+        return {'id': '123456789', 'name': 'Tester', 'pass': 'test-only'};
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await tester.binding.setSurfaceSize(const Size(420, 1100));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(const SignIt());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rejoin last meeting'));
+    await tester.pumpAndSettle();
+    expect(find.text('Agree and join Zoom'), findsOneWidget);
+    expect(find.text('test-only'), findsNothing);
+    expect(calls, ['hasLast', 'last']);
+    await tester.tap(find.text('Leave'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Forget last meeting'));
+    await tester.pumpAndSettle();
+    expect(calls.last, 'forget');
+    expect(find.text('Rejoin last meeting'), findsNothing);
+  });
   test('Only Zoom meeting links and numeric IDs are accepted', () {
     expect(
       meetingNumber('https://us02web.zoom.us/j/123456789?pwd=test'),

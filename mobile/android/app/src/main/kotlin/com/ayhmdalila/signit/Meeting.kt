@@ -15,6 +15,21 @@ class Meeting(private val activity: Activity, val notify: (String) -> Unit) :
     private var audioReady = false
     private var videoReady = false
     private var registered = false
+    private var requestedNumber: Long? = null
+    private var mediaStarted = false
+    private val activeStates = setOf(MeetingStatus.MEETING_STATUS_INMEETING,
+        MeetingStatus.MEETING_STATUS_CONNECTING, MeetingStatus.MEETING_STATUS_RECONNECTING,
+        MeetingStatus.MEETING_STATUS_IN_WAITING_ROOM, MeetingStatus.MEETING_STATUS_WAITINGFORHOST)
+    private fun sameSession(): Boolean {
+        if (!sdk.isInitialized || requestedNumber == null) return false
+        val ms = sdk.meetingService
+        return ms.meetingStatus in activeStates && ms.currentRtcMeetingNumber == requestedNumber
+    }
+    private fun listen() {
+        if (registered) return
+        registered = true
+        sdk.meetingService.addListener(this)
+    }
     private val service get() = sdk.inMeetingService
     private val audio get() = service.inMeetingAudioController
     private val chat get() = service.inMeetingChatController
@@ -22,6 +37,7 @@ class Meeting(private val activity: Activity, val notify: (String) -> Unit) :
 
     fun join(jwt: String, id: String, pass: String, name: String) {
         check(!registered && pending == null) { "Leave the current session first." }
+        requestedNumber = id.toLong()
         pending = JoinMeetingParams().apply {
             meetingNo = id
             displayName = name
@@ -51,16 +67,22 @@ class Meeting(private val activity: Activity, val notify: (String) -> Unit) :
     private fun begin() {
         val params = pending ?: return
         pending = null
+        if (sameSession()) {
+            listen()
+            onMeetingStatusChanged(sdk.meetingService.meetingStatus, 0, 0)
+            return
+        }
         sdk.meetingSettingsHelper.apply {
             setCustomizedMeetingUIEnabled(true)
             setMuteMyMicrophoneWhenJoinMeeting(true)
             setAutoConnectVoIPWhenJoinMeeting(false)
             setTurnOffMyVideoWhenJoinMeeting(true)
         }
-        sdk.meetingService.addListener(this)
-        registered = true
+        listen()
         val code = sdk.meetingService.joinMeetingWithParams(activity,params,JoinMeetingOptions())
-        if (code != 0) {
+        if (code == MeetingError.MEETING_ERROR_INVALID_STATUS && sameSession()) {
+            onMeetingStatusChanged(sdk.meetingService.meetingStatus, 0, 0)
+        } else if (code != 0) {
             detach()
             notify("Zoom join failed ($code)")
         }
@@ -70,7 +92,11 @@ class Meeting(private val activity: Activity, val notify: (String) -> Unit) :
     override fun onMeetingStatusChanged(status: MeetingStatus, error: Int, detail: Int) {
         activity.runOnUiThread {
             if (!registered) return@runOnUiThread
+            val current = sdk.meetingService.meetingStatus
+            if (current in activeStates && current != status) return@runOnUiThread
             if (status == MeetingStatus.MEETING_STATUS_INMEETING) {
+                if (mediaStarted) return@runOnUiThread
+                mediaStarted = true
                 val mic = audioSource.setExternalAudioSource(speech)
                 audioReady = mic == MobileRTCRawDataError.MobileRTCRawData_Success
                 val cam = sdk.videoSourceHelper.setExternalVideoSource(video, ExternalSourceDataFormat.ExternalSourceDataFormat_I420_LIMITED)
@@ -79,6 +105,7 @@ class Meeting(private val activity: Activity, val notify: (String) -> Unit) :
                 notify(listOfNotNull("Connected", if (!audioReady) "Audio: $mic" else null,
                     if (!videoReady) "Video: $cam" else null).joinToString(" · "))
             } else {
+                mediaStarted = false
                 speech.cancel()
                 video.enabled = false
                 if (status in listOf(MeetingStatus.MEETING_STATUS_IDLE,MeetingStatus.MEETING_STATUS_FAILED,MeetingStatus.MEETING_STATUS_ENDED)) detach()
@@ -91,7 +118,15 @@ class Meeting(private val activity: Activity, val notify: (String) -> Unit) :
         listOf(Everyone_Publicly, Everyone_Publicly_And_Privately)
 
     fun state(): Map<String,Boolean> {
-        if (!connected) return mapOf("connected" to false, "joining" to (registered || pending!=null))
+        if (!registered && pending == null && sameSession()) listen()
+        if (connected && !mediaStarted) onMeetingStatusChanged(MeetingStatus.MEETING_STATUS_INMEETING, 0, 0)
+        if (!connected) {
+            val status = if (registered) sdk.meetingService.meetingStatus else null
+            return mapOf("connected" to false, "joining" to (registered || pending != null),
+                "waitingRoom" to (status == MeetingStatus.MEETING_STATUS_IN_WAITING_ROOM),
+                "waitingHost" to (status == MeetingStatus.MEETING_STATUS_WAITINGFORHOST),
+                "reconnecting" to (status == MeetingStatus.MEETING_STATUS_RECONNECTING))
+        }
         return mapOf("connected" to true, "chat" to publicChat(), "audio" to audioReady,
             "mic" to (audioReady && !audio.isMyAudioMuted && speech.sending),
             "camera" to (video.enabled && !service.inMeetingVideoController.isMyVideoMuted),
@@ -125,13 +160,18 @@ class Meeting(private val activity: Activity, val notify: (String) -> Unit) :
     }
     private fun detach() {
         registered = false
+        mediaStarted = false
+        audioReady = false
+        videoReady = false
         video.enabled = false
         speech.cancel()
         sdk.meetingService.removeListener(this)
     }
     fun leave() {
         pending = null
-        if(registered) {
+        val shouldLeave = registered || sameSession()
+        requestedNumber = null
+        if(shouldLeave) {
             sdk.meetingService.leaveCurrentMeeting(false)
             detach()
         }

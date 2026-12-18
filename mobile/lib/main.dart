@@ -61,8 +61,23 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
       auto = false,
       large = false,
       practice = true;
-  bool fail = false;
-  int generation = 0;
+  bool fail = false, hasLast = false;
+  Map<String, String>? joiningDetails;
+  Future<void> rejoin() async {
+    final details = await native.invokeMapMethod<String, String>("last");
+    if (!mounted || details == null || workspace) return;
+    meeting.text = details["id"]!;
+    name.text = details["name"]!;
+    pass.text = details["pass"]!;
+    open(false);
+  }
+
+  Future<void> forget() async {
+    await native.invokeMethod<void>("forget");
+    if (mounted) setState(() => hasLast = false);
+  }
+
+  int generation = 0, sessionId = 0;
   String status = '', interim = '';
   Map<dynamic, dynamic> state = {};
   Timer? timer;
@@ -75,6 +90,10 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    guard(() async {
+      final found = await native.invokeMethod<bool>("hasLast");
+      if (mounted && found == true) setState(() => hasLast = true);
+    });
     native.setMethodCallHandler((call) async {
       if (mounted && call.method == 'status') {
         message(call.arguments as String);
@@ -110,18 +129,37 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
 
   Future<void> refresh() async {
     if (!Platform.isAndroid || practice) return;
+    final session = sessionId;
     final data = await native.invokeMapMethod('state');
-    if (!mounted || data == null || practice) return;
+    if (!mounted || data == null || practice || session != sessionId) return;
     if (connected && data['connected'] != true) {
       pause();
       message('Connection interrupted. Review before resuming.');
     }
-    if (mounted) setState(() => state = data);
+    setState(() {
+      state = data;
+      if ((connected || data["joining"] == true) &&
+          status == "Zoom join failed (101)") {
+        status = "";
+      }
+    });
+    final details = joiningDetails;
+    if (details != null && (connected || data["waitingRoom"] == true)) {
+      joiningDetails = null;
+      await guard(() async {
+        await native.invokeMethod<void>("saveLast", details);
+        if (mounted) setState(() => hasLast = true);
+      });
+    } else if (!connected && data["joining"] != true) {
+      joiningDetails = null;
+    }
   }
 
   Future<void> guard(Future<void> Function() fn) async {
     try {
       await fn();
+    } on MissingPluginException {
+      if (Platform.isAndroid) message("Android integration unavailable.");
     } on ServiceError catch (e) {
       message(e.message);
     } on PlatformException catch (e) {
@@ -165,6 +203,9 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
   }
 
   Future<void> join() async {
+    if (busy || connected || state["joining"] == true) return;
+    timer?.cancel();
+    sessionId++;
     if (!Platform.isAndroid) {
       message('Zoom integration requires Android for this build.');
       return;
@@ -179,6 +220,7 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
       final jwt = await request('zoom', utf8.encode(id), 'jwt');
       if (!mounted || generation != turn) return;
       message('Connecting to Zoom…');
+      joiningDetails = {'id': id, 'pass': pass.text, 'name': name.text.trim()};
       await native.invokeMethod('join', {
         'id': id,
         'jwt': jwt,
@@ -327,6 +369,8 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
   }
 
   Future<void> leave() async {
+    sessionId++;
+    joiningDetails = null;
     generation++;
     timer?.cancel();
     if (!practice && Platform.isAndroid) await native.invokeMethod('leave');
@@ -460,6 +504,25 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
                     const Text(
                       'Review each phrase before sharing it with your Zoom meeting.',
                     ),
+                    if (hasLast) ...[
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: FilledButton.tonalIcon(
+                              onPressed: () => guard(rejoin),
+                              icon: const Icon(Icons.history),
+                              label: const Text('Rejoin last meeting'),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Forget last meeting',
+                            onPressed: () => guard(forget),
+                            icon: const Icon(Icons.delete_outline),
+                          ),
+                        ],
+                      ),
+                    ],
                     const SizedBox(height: 24),
                     TextField(
                       controller: meeting,
@@ -486,7 +549,7 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
                     ),
                     const SizedBox(height: 12),
                     const Text(
-                      'For protected links, enter the meeting passcode separately.',
+                      'Enter the passcode separately for protected links. SignIt saves your last meeting ID, name and passcode encrypted on this phone. Use Forget to remove them.',
                     ),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
@@ -522,6 +585,12 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
                           ? 'Private practice'
                           : connected
                           ? 'Zoom connected'
+                          : state['waitingRoom'] == true
+                          ? 'Waiting for the host to admit you'
+                          : state['waitingHost'] == true
+                          ? 'Waiting for the host to start'
+                          : state['reconnecting'] == true
+                          ? 'Reconnecting…'
                           : pending
                           ? 'Connecting…'
                           : 'Meeting preview',

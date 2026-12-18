@@ -40,6 +40,10 @@ Choose **Practice without joining** for a local mock. Enable the simulated error
 * Set SIGN_SPEAK_API_KEY and IRIS_MODE=live **only on the server** for the [IRIS 5 API](https://docs.sign-speak.com/). Restart after configuration changes. Test one authorized phrase before consuming more credits. The clip endpoint accepts MP4 up to 8 MiB and polls for the final translation. It never substitutes mock results.
 * This listener is for a trusted development computer and phone only. Other local software can access it. Never tunnel, publish or bind it to a public interface. Stop with Ctrl+C and remove the USB mapping with `adb reverse --remove tcp:8787`. Release builds need HTTPS and a separately secured backend.
 
+## Rejoining on Android
+
+After reaching the Zoom waiting room or entering a meeting, SignIt remembers one meeting ID, display name and passcode encrypted with Android Keystore in app-private storage excluded from backup. Anyone using the unlocked device can rejoin. **Rejoin last meeting** returns to preview for confirmation. Use **Forget last meeting** beside it to delete the saved details. The first meeting after installing this update requires manual entry.
+
 ## Privacy and physical acceptance
 
 Camera preview starts on request. Sharing video to Zoom and sending a silent clip to Sign-Speak are separate actions. Clips use app-private temporary storage and are deleted after capture with startup cleanup for interrupted sessions. Translation requests leave the device. Provider results and associated media [may remain for 30 days](https://docs.sign-speak.com/guides/jobs). Pausing cannot undo an upload or recall delivered speech or chat. Participants and Zoom may save meeting content. Use only permitted material. No app transcript history or content logging is intended. Use a qualified interpreter for high-stakes conversations.
