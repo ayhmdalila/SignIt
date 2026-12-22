@@ -50,7 +50,7 @@ export function server(env, request = fetch) {
           (live ? 'realtime/client_secrets' : 'sign/translations'), {
         method:'POST', signal:AbortSignal.timeout(45000),
         headers:{...(live?{'Sign-Speak-Beta':'sign-activity-detection'}:{}),Authorization:'Bearer '+env.SIGN_SPEAK_API_KEY,'Content-Type':'application/json'},
-        body:JSON.stringify(live ? {session:{modalities:['slr'],slr:{model,fps:15,sign_activity_detection:{enabled:true,autotrigger:true}}}} :
+        body:JSON.stringify(live ? {session:{modalities:['slr'],slr:{model,fps:15,interim:{model:"iris.5.glimpse",rate_hz:3},sign_activity_detection:{enabled:true,autotrigger:true}}}} :
           {model,input:{data:data.toString('base64'),mime_type:'video/mp4'}})
       });
       if(!upstream.ok) return fail(502,'Sign-Speak request failed ('+upstream.status+')');

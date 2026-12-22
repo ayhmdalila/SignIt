@@ -26,18 +26,23 @@ class Video : ZoomSDKVideoSource {
     private var buffer = ByteBuffer.allocateDirect(0)
     fun frame(image: ImageProxy) {
         try {
-            if((!running || !enabled) && iris?.wantsFrame()!=true) return
+            if((!running || !enabled) && iris?.wantsFrame(image.imageInfo.timestamp)!=true) return
             val size = image.width*image.height*3/2
             if(buffer.capacity()!=size) buffer=ByteBuffer.allocateDirect(size)
             buffer.clear()
             // CameraX YUV_420_888 can have padded rows and interleaved chroma.
             image.planes.forEachIndexed { index, plane ->
                 val scale = if(index==0) 1 else 2
-                val src = plane.buffer
+                val src = plane.buffer.duplicate()
                 val start = src.position()
                 for(row in 0 until image.height/scale) {
                     val offset = start + row*plane.rowStride
-                    for(col in 0 until image.width/scale) buffer.put(src.get(offset+col*plane.pixelStride))
+                    if(plane.pixelStride==1) {
+                        src.limit(offset+image.width/scale).position(offset)
+                        buffer.put(src)
+                    } else {
+                        for(col in 0 until image.width/scale) buffer.put(src.get(offset+col*plane.pixelStride))
+                    }
                 }
             }
             buffer.flip()
@@ -48,7 +53,7 @@ class Video : ZoomSDKVideoSource {
 }
 
 class Capture(context: Context, owner: LifecycleOwner, video: Video, notify: (String)->Unit) : PlatformView {
-    private val preview = PreviewView(context).apply { implementationMode = PreviewView.ImplementationMode.COMPATIBLE }
+    private val preview = PreviewView(context).apply { implementationMode = PreviewView.ImplementationMode.COMPATIBLE; scaleType = PreviewView.ScaleType.FIT_CENTER }
     private val main = ContextCompat.getMainExecutor(context)
     private val worker = Executors.newSingleThreadExecutor()
     private val provider = ProcessCameraProvider.getInstance(context)

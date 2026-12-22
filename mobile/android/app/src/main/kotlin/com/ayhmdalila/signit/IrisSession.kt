@@ -39,7 +39,7 @@ class IrisSession(private val context: Context, private val emit: (Map<String,An
     }
 
     fun shutdown() { stop(); worker.shutdown() }
-    fun wantsFrame() = current?.admitted == true
+    fun wantsFrame(time:Long) = current?.due(time) == true
     fun frame(bytes: ByteBuffer,w: Int,h: Int,rotation: Int,time: Long) {
         current?.frame(bytes,w,h,rotation,time)
     }
@@ -52,7 +52,8 @@ class IrisSession(private val context: Context, private val emit: (Map<String,An
         var sent = false
         @Volatile var admitted = false
         @Volatile var open = false
-        private var last = 0L
+        @Volatile private var next = 0L
+        fun due(time:Long) = admitted && time >= next
 
         fun event(type:String, text:String="", id:String="", seconds:Double=0.0) {
             ui.post { if(current === this) emit(mapOf("turn" to turn,"type" to type,"text" to text,"id" to id,"seconds" to seconds)) }
@@ -134,17 +135,28 @@ class IrisSession(private val context: Context, private val emit: (Map<String,An
         }
 
         @Synchronized fun frame(bytes:ByteBuffer,w:Int,h:Int,rotation:Int,time:Long) {
-            if(!admitted || current !== this || time-last < 60000000L) return
-            last=time
+            if(current !== this || !due(time)) return
+            val period = 1_000_000_000L / 15
+            next = (if(next==0L || time-next>=period) time else next) + period
             val rotated = rotation == 90 || rotation == 270
             val data = JavaI420Buffer.allocate(if(rotated) h else w,if(rotated) w else h)
             fun plane(offset:Int) = bytes.duplicate().apply { position(offset) }.slice()
-            val frame = VideoFrame(data,0,time)
+
             try {
                 YuvHelper.I420Rotate(plane(0),w,plane(w*h),w/2,plane(w*h*5/4),w/2,
                     data.dataY,data.strideY,data.dataU,data.strideU,data.dataV,data.strideV,w,h,rotation)
-                source?.capturerObserver?.onFrameCaptured(frame)
-            } finally { frame.release() }
+                val width=data.width
+                val height=data.height
+                val scale=minOf(1.0,640.0/maxOf(width,height),480.0/minOf(width,height))
+                if(scale==1.0) {
+                    source?.capturerObserver?.onFrameCaptured(VideoFrame(data,0,time))
+                } else {
+                    fun even(value:Int) = ((value*scale/2+0.5).toInt()*2).coerceAtLeast(2)
+                    val scaled=data.cropAndScale(0,0,width,height,even(width),even(height))
+                    try { source?.capturerObserver?.onFrameCaptured(VideoFrame(scaled,0,time)) }
+                    finally { scaled.release() }
+                }
+            } finally { data.release() }
         }
 
         override fun onMessage(buffer: DataChannel.Buffer) {

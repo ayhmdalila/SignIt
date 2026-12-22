@@ -25,6 +25,11 @@ extension _Streaming on _RelayState {
     received.clear();
     stops.clear();
     counted = 0;
+    timing = '';
+    detectedAt = null;
+    connectClock
+      ..reset()
+      ..start();
     streamClock.reset();
     update(() {
       streaming = true;
@@ -51,6 +56,7 @@ extension _Streaming on _RelayState {
 
   void endStream() {
     waitingCamera = false;
+    connectClock.stop();
     streamId++;
     if (streaming) {
       streamClock.stop();
@@ -75,13 +81,18 @@ extension _Streaming on _RelayState {
         streamLabel = 'Waiting for an IRIS slot…';
       case 'ready':
         streamClock.start();
+        connectClock.stop();
+        timing =
+            'Connected in ${(connectClock.elapsedMilliseconds / 1000).toStringAsFixed(1)}s';
         streamLabel = 'Ready · Sign toward the camera';
       case 'signing':
       case 'slr.started':
+        detectedAt ??= streamClock.elapsedMilliseconds;
         streamLabel = 'Signing detected';
       case 'idle':
       case 'slr.stopped':
         stops[id] = streamClock.elapsedMilliseconds;
+        detectedAt = null;
         streamLabel = 'Finishing translation…';
       case 'usage':
         final seconds = (event['seconds'] as num).toDouble();
@@ -90,7 +101,14 @@ extension _Streaming on _RelayState {
           counted = seconds;
         }
       case 'slr.transcript.delta':
-        if (!received.contains(id)) interim = text;
+        if (!received.contains(id)) {
+          if (text.isNotEmpty && detectedAt != null) {
+            timing =
+                'Detection to preview · ${((streamClock.elapsedMilliseconds - detectedAt!) / 1000).toStringAsFixed(1)}s';
+            detectedAt = null;
+          }
+          interim = text;
+        }
       case 'slr.transcript.done':
         if (id.isEmpty || !received.add(id)) return;
         if (received.length > 512) received.remove(received.first);

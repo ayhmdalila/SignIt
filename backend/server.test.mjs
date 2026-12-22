@@ -59,6 +59,9 @@ test('realtime mint only returns the ephemeral credential',async t=>{
    async(url,options)=>{
      assert.equal(options.headers['Sign-Speak-Beta'],'sign-activity-detection');
      const {session}=JSON.parse(options.body);
+     assert.equal(session.slr.fps,15);
+     assert.equal(session.slr.model,'iris.5.glance');
+     assert.deepEqual(session.slr.interim,{model:'iris.5.glimpse',rate_hz:3});
      assert.deepEqual(session.slr.sign_activity_detection,{enabled:true,autotrigger:true});
      return Response.json({session,client_secret:{value:'one-call'},private:'ignored'});
    });

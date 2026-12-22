@@ -65,6 +65,9 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
   double counted = 0;
   String streamLabel = '';
   final streamClock = Stopwatch(), teamsClock = Stopwatch();
+  final connectClock = Stopwatch();
+  int? detectedAt;
+  String timing = '';
   final received = <String>{};
   final stops = <String, int>{};
   final queue = <String>[];
@@ -1107,6 +1110,7 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
                             ),
                           ),
                       ],
+                      if (streaming && timing.isNotEmpty) Text(timing),
                       if (streaming &&
                           status.isNotEmpty &&
                           !status.startsWith('Preview ready'))
