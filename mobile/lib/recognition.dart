@@ -54,14 +54,17 @@ abstract interface class Recognizer {
 }
 
 class Mock implements Recognizer {
-  final bool fail;
-  const Mock({this.fail = false});
+  final bool fail, sample;
+  const Mock({this.fail = false, this.sample = false});
   @override
   Stream<Phrase> recognize(Uint8List? clip) async* {
-    yield (text: 'Tomorrow morning', finalResult: false);
+    yield (text: sample ? 'Hel…' : 'Tomorrow morning', finalResult: false);
     await Future<void>.delayed(const Duration(milliseconds: 1100));
     if (fail) throw const ServiceError('Mock connection lost. Please retry.');
-    yield (text: 'Tomorrow afternoon works for me.', finalResult: true);
+    yield (
+      text: sample ? 'Hello!' : 'Tomorrow afternoon works for me.',
+      finalResult: true,
+    );
   }
 }
 

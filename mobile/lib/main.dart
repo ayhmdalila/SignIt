@@ -83,6 +83,67 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
     }
   }
 
+  bool sample = true;
+  Future<void> chooseInputs() async {
+    if (!mounted || workspace) return;
+    var video = sample, simulated = !live;
+    final applied = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, rebuild) => AlertDialog(
+          title: const Text('Choose test inputs'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Mock sign video'),
+                  subtitle: Text(
+                    video
+                        ? 'ASL Hello · camera off'
+                        : 'Use your camera on request',
+                  ),
+                  value: video,
+                  onChanged: (v) => rebuild(() => video = v),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Mock transcription'),
+                  subtitle: Text(
+                    simulated
+                        ? 'Scripted text · no IRIS credits'
+                        : 'Live IRIS 5 · uses credits',
+                  ),
+                  value: simulated,
+                  onChanged: (v) => rebuild(() => simulated = v),
+                ),
+                if (video && !simulated)
+                  const Text(
+                    'Only confirmed sample uploads use credits. Playback stays local.',
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Continue'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (mounted) {
+      setState(() {
+        sample = applied == true ? video : true;
+        live = applied == true && !simulated;
+        fail = false;
+      });
+    }
+  }
+
   bool live =
       const String.fromEnvironment('IRIS_MODE', defaultValue: 'mock') == 'live';
   bool workspace = false,
@@ -191,6 +252,7 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => chooseInputs());
     WidgetsBinding.instance.addObserver(this);
     guard(() async {
       final found = await native.invokeMethod<bool>("hasLast");
@@ -393,19 +455,33 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
       ) ??
       false;
   Future<void> recognize() async {
-    if (live && handsFree) {
+    if (sample && live) {
+      final current = generation;
+      if (!await confirm(
+            'Translate sample once?',
+            'Send the silent Hello sample to Sign-Speak for one paid recognition request? Media and results may remain there for 30 days.',
+          ) ||
+          !mounted ||
+          current != generation ||
+          paused ||
+          !workspace) {
+        return;
+      }
+    }
+    if (!sample && live && handsFree) {
       await startStream();
       return;
     }
-    if (live && !preview) {
+    if (!sample && live && !preview) {
       await camera();
       return;
     }
-    if (live && !cameraReady) {
+    if (!sample && live && !cameraReady) {
       message('Waiting for camera preview…');
       return;
     }
-    if (live &&
+    if (!sample &&
+        live &&
         !clipConsent &&
         !await confirm(
           'Translate signed phrases?',
@@ -420,12 +496,20 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
       busy = true;
       draft.clear();
       interim = '';
-      recording = live;
-      status = live ? 'Recording · up to 10 seconds' : 'Mock · recognizing…';
+      recording = live && !sample;
+      status = sample && live
+          ? 'Translating sample…'
+          : live
+          ? 'Recording · up to 10 seconds'
+          : 'Mock · recognizing…';
     });
     try {
       Uint8List? bytes;
-      if (live) {
+      if (live && sample) {
+        final data = await rootBundle.load('assets/hello.mp4');
+        if (!mounted || generation != turn) return;
+        bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+      } else if (live) {
         bytes = await native.invokeMethod<Uint8List>('start');
         if (!mounted || generation != turn) return;
         if (bytes == null || bytes.isEmpty) {
@@ -440,7 +524,7 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
       }
       final Recognizer engine = live
           ? Iris(onUsage: (s) => wallet.add(recognition: s))
-          : Mock(fail: fail);
+          : Mock(fail: fail, sample: sample);
       await for (final phrase in engine.recognize(bytes)) {
         if (!mounted || generation != turn) return;
         if (!phrase.finalResult) {
@@ -621,6 +705,10 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
                                       !status.startsWith('Preview ready') &&
                                       status != 'Connected'
                                 ? status
+                                : sample
+                                ? (live
+                                      ? 'Sample · One IRIS request per confirmation'
+                                      : 'Sample · Scripted text · No IRIS credits')
                                 : !live
                                 ? 'Simulation only · Camera signing is off'
                                 : handsFree
@@ -667,6 +755,8 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
                               label: Text(
                                 streaming || waitingCamera
                                     ? 'Stop live'
+                                    : sample && live
+                                    ? 'Translate sample'
                                     : live && handsFree
                                     ? 'Start live'
                                     : recording
@@ -804,18 +894,19 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
                       const Text(
                         'Enter the passcode separately for protected links. SignIt saves your last meeting ID, name and passcode encrypted on this phone. Use Forget to remove them.',
                       ),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        value: live,
-                        onChanged: (v) => setState(() => live = v),
-                        title: const Text('Use IRIS 5'),
+                      ListTile(
+                        title: Text(
+                          sample ? 'Mock sign video' : 'Camera input',
+                        ),
                         subtitle: Text(
                           live
-                              ? 'Live · requires your backend'
-                              : 'Mock · simulated translation',
+                              ? 'Live IRIS 5 · uses credits'
+                              : 'Mock transcription · no IRIS credits',
                         ),
+                        trailing: const Icon(Icons.tune),
+                        onTap: chooseInputs,
                       ),
-                      if (live)
+                      if (live && !sample)
                         SwitchListTile(
                           value: handsFree,
                           onChanged: (v) => setState(() => handsFree = v),
@@ -864,9 +955,11 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
                       ),
                       Text(
                         live
-                            ? (handsFree
-                                  ? 'IRIS 5 · Hands-free'
-                                  : 'IRIS 5 · turn-by-turn clips')
+                            ? sample
+                                  ? 'IRIS 5 · Sample upload'
+                                  : (handsFree
+                                        ? 'IRIS 5 · Hands-free'
+                                        : 'IRIS 5 · turn-by-turn clips')
                             : 'MOCK · simulated translation',
                         style: TextStyle(
                           color: colors.primary,
@@ -895,7 +988,22 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
                           ),
                       ],
                       const SizedBox(height: 12),
-                      if (preview || !connected)
+                      if (sample) ...[
+                        SizedBox(
+                          height: large ? 300 : 195,
+                          child: TickerMode(
+                            enabled: !paused,
+                            child: Image.asset(
+                              'assets/hello.gif',
+                              fit: BoxFit.contain,
+                              semanticLabel: 'Mock video of Hello in ASL',
+                            ),
+                          ),
+                        ),
+                        const Text(
+                          'Sample only · Hello1 by E5SUON · CC BY-SA 3.0 · Silent conversion · Wikimedia Commons',
+                        ),
+                      ] else if (preview || !connected)
                         ClipRRect(
                           borderRadius: BorderRadius.circular(24),
                           child: ColoredBox(
@@ -925,13 +1033,14 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
                       Wrap(
                         spacing: 6,
                         children: [
-                          TextButton.icon(
-                            onPressed: busy ? null : () => guard(camera),
-                            icon: const Icon(Icons.videocam_outlined),
-                            label: Text(
-                              preview ? 'Camera off' : 'Preview camera',
+                          if (!sample)
+                            TextButton.icon(
+                              onPressed: busy ? null : () => guard(camera),
+                              icon: const Icon(Icons.videocam_outlined),
+                              label: Text(
+                                preview ? 'Camera off' : 'Preview camera',
+                              ),
                             ),
-                          ),
                           IconButton(
                             tooltip: 'Resize preview and text',
                             onPressed: () => setState(() => large = !large),
@@ -956,20 +1065,23 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
                         Wrap(
                           spacing: 8,
                           children: [
-                            OutlinedButton(
-                              onPressed: preview && state['video'] == true
-                                  ? () => guard(() async {
-                                      await native.invokeMethod(
-                                        'camera',
-                                        !sharing,
-                                      );
-                                      await refresh();
-                                    })
-                                  : null,
-                              child: Text(
-                                sharing ? 'Stop sharing video' : 'Share video',
+                            if (!sample)
+                              OutlinedButton(
+                                onPressed: preview && state['video'] == true
+                                    ? () => guard(() async {
+                                        await native.invokeMethod(
+                                          'camera',
+                                          !sharing,
+                                        );
+                                        await refresh();
+                                      })
+                                    : null,
+                                child: Text(
+                                  sharing
+                                      ? 'Stop sharing video'
+                                      : 'Share video',
+                                ),
                               ),
-                            ),
                             OutlinedButton(
                               onPressed: state['audio'] == true
                                   ? () => guard(() => enableSpeech(!mic))
@@ -1050,7 +1162,9 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
                           onPressed: busy || paused
                               ? null
                               : () {
-                                  if (live && handsFree) setState(draft.clear);
+                                  if (!sample && live && handsFree) {
+                                    setState(draft.clear);
+                                  }
                                   guard(recognize);
                                 },
                           icon: const Icon(Icons.refresh),

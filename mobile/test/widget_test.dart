@@ -5,6 +5,40 @@ import 'package:signit/main.dart';
 import 'package:signit/recognition.dart';
 
 void main() {
+  testWidgets('Mock sample stays local and live sample requires consent', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const SignIt());
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widgetList<SwitchListTile>(find.byType(SwitchListTile))
+          .every((s) => s.value),
+      isTrue,
+    );
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Practice without joining'));
+    await tester.tap(find.text('Practice without joining'));
+    await tester.pump();
+    await tester.tap(find.text('Mock sign'));
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('Hello!'), findsOneWidget);
+    await tester.tap(find.text('Back'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Mock sign video'));
+    await tester.tap(find.text('Mock sign video').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mock transcription'));
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Practice without joining'));
+    await tester.tap(find.text('Practice without joining'));
+    await tester.pump();
+    await tester.tap(find.text('Translate sample'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Translate sample once?'), findsOneWidget);
+  });
   test('Demo top-ups keep detection separate from known usage', () {
     final w = Wallet()
       ..add(teams: 60, messages: 2, recognition: 30, detection: 90)
@@ -32,6 +66,9 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(420, 1100));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(const SignIt());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mock sign video').last);
+    await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Rejoin last meeting'));
     await tester.pumpAndSettle();
@@ -62,6 +99,10 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(420, 1100));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(const SignIt());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mock sign video').last);
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Practice without joining'));
       await tester.tap(find.text('Practice without joining'));
       await tester.pumpAndSettle();
