@@ -5,6 +5,30 @@ import 'package:signit/main.dart';
 import 'package:signit/recognition.dart';
 
 void main() {
+  testWidgets(
+    'Private Zoom chat is concealed until expanded and clears on removal',
+    (tester) async {
+      Widget panel(List rows) => MaterialApp(
+        home: Scaffold(body: IncomingChat(messages: rows, failed: false)),
+      );
+      await tester.pumpWidget(
+        panel([
+          {
+            'sender': 'Sam',
+            'audience': 'Private to you',
+            'text': 'Private example',
+          },
+        ]),
+      );
+      expect(find.text('Private example'), findsNothing);
+      await tester.tap(find.text('Meeting chat · 1'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sam · Private to you'), findsOneWidget);
+      expect(find.text('Private example'), findsOneWidget);
+      await tester.pumpWidget(panel([]));
+      expect(find.text('Private example'), findsNothing);
+    },
+  );
   testWidgets('Mock sample stays local and live sample requires consent', (
     tester,
   ) async {

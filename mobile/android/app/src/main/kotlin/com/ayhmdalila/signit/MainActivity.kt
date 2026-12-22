@@ -72,6 +72,8 @@ class MainActivity : FlutterActivity() {
                     "stop" -> capture?.stop()
                     "camera" -> meeting.camera(call.arguments==true)
                     "mic" -> meeting.mic(call.arguments==true)
+                    "listenAudio" -> meeting.listenAudio(call.arguments==true)
+                    "speaker" -> meeting.speaker(call.arguments==true)
                     "chat" -> meeting.send(arg("text"))
                     "speak" -> meeting.speak(arg("text"))
                     "pause" -> { iris.stop(); meeting.speech.cancel() }

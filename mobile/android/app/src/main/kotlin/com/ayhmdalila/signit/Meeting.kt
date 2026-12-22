@@ -105,7 +105,7 @@ class Meeting(private val activity: Activity, val notify: (String) -> Unit) :
                 audioReady = mic == MobileRTCRawDataError.MobileRTCRawData_Success
                 val cam = sdk.videoSourceHelper.setExternalVideoSource(video, ExternalSourceDataFormat.ExternalSourceDataFormat_I420_LIMITED)
                 videoReady = cam == SDKERR_SUCCESS
-                if (audioReady && !audio.isAudioConnected) audio.connectAudioWithVoIP()
+                if (!audio.isAudioConnected) audio.connectAudioWithVoIP()
                 notify(listOfNotNull("Connected", if (!audioReady) "Audio: $mic" else null,
                     if (!videoReady) "Video: $cam" else null).joinToString(" · "))
             } else {
@@ -128,6 +128,35 @@ class Meeting(private val activity: Activity, val notify: (String) -> Unit) :
         service.getUserInfoById(it)?.videoStatus?.isSending == true
     }.take(4)
 
+    private fun messages(): List<Map<String,String>> {
+        val me=service.myUserID
+        return chat.allChatMessageID.orEmpty().takeLast(40).mapNotNull { id ->
+            val msg=chat.getChatMessageById(id) ?: return@mapNotNull null
+            val mine=msg.senderUserId==me
+            val audience=when {
+                msg.isChatToAll -> "Everyone"
+                msg.chatMessageType==ZoomSDKChatMessageType.ZoomSDKChatMessageType_To_Individual && msg.receiverUserId==me -> "Private to you"
+                else -> return@mapNotNull null
+            }
+            val text=msg.content?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            mapOf("sender" to (if(mine) "You" else msg.senderDisplayName.orEmpty().ifBlank { "Participant" }),
+                "audience" to audience,"text" to text)
+        }.asReversed()
+    }
+
+    fun listenAudio(on:Boolean) {
+        check(connected) { "Join Zoom first." }
+        val result=if(!audio.isAudioConnected && on) audio.connectAudioWithVoIP()
+            else audio.stopIncomingAudio(!on)
+        check(result==SDKERR_SUCCESS) { "Zoom listening unavailable ($result)" }
+    }
+
+    fun speaker(on:Boolean) {
+        check(connected && audio.isAudioConnected && audio.canSwitchAudioOutput()) { "Use the device audio controls." }
+        val result=audio.setLoudSpeakerStatus(on)
+        check(result==SDKERR_SUCCESS) { "Zoom output unavailable ($result)" }
+    }
+
     fun state(): Map<String,Any> {
         if (!registered && pending == null && sameSession()) listen()
         if (connected && !mediaStarted) onMeetingStatusChanged(MeetingStatus.MEETING_STATUS_INMEETING, 0, 0)
@@ -138,7 +167,12 @@ class Meeting(private val activity: Activity, val notify: (String) -> Unit) :
                 "waitingHost" to (status == MeetingStatus.MEETING_STATUS_WAITINGFORHOST),
                 "reconnecting" to (status == MeetingStatus.MEETING_STATUS_RECONNECTING))
         }
-        return mapOf("connected" to true, "others" to others().size, "videos" to remoteIds().size, "chat" to publicChat(), "audio" to audioReady, "voip" to audio.isAudioConnected, "muted" to audio.isMyAudioMuted,
+        val history=runCatching { messages() }.getOrNull()
+        return mapOf("messages" to history.orEmpty(),"chatReadError" to (history==null),
+            "listening" to (audio.isAudioConnected && !audio.isIncomingAudioStopped),
+            "switchOutput" to (audio.isAudioConnected && audio.canSwitchAudioOutput()),
+            "speaker" to (audio.isAudioConnected && audio.loudSpeakerStatus),
+            "connected" to true, "others" to others().size, "videos" to remoteIds().size, "chat" to publicChat(), "audio" to audioReady, "voip" to audio.isAudioConnected, "muted" to audio.isMyAudioMuted,
             "mic" to (audioReady && !audio.isMyAudioMuted && speech.sending),
             "camera" to (video.enabled && !service.inMeetingVideoController.isMyVideoMuted),
             "video" to videoReady)

@@ -42,6 +42,60 @@ class SignIt extends StatelessWidget {
   );
 }
 
+class IncomingChat extends StatelessWidget {
+  const IncomingChat({super.key, required this.messages, required this.failed});
+  final List messages;
+  final bool failed;
+
+  @override
+  Widget build(BuildContext context) {
+    final latest = messages.firstOrNull;
+    return ExpansionTile(
+      tilePadding: EdgeInsets.zero,
+      leading: const Icon(Icons.chat_bubble_outline),
+      title: Text('Meeting chat · ${messages.length}'),
+      subtitle: Text(
+        failed
+            ? 'Unable to read Zoom chat'
+            : latest == null
+            ? 'No messages yet'
+            : latest['audience'] == 'Everyone'
+            ? '${latest["sender"]} · ${latest["text"]}'
+            : 'Private message · Tap to read',
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
+      children: [
+        if (messages.isNotEmpty) ...[
+          const Text('Newest first · Replies go to everyone'),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 260),
+            child: ListView.builder(
+              primary: false,
+              shrinkWrap: true,
+              itemCount: messages.length,
+              itemBuilder: (context, index) {
+                final msg = messages[index];
+                return ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    '${msg["sender"]} · ${msg["audience"]}',
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
+                  subtitle: Text(
+                    msg['text'] as String,
+                    style: Theme.of(context).textTheme.bodyLarge,
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 class Relay extends StatefulWidget {
   const Relay({super.key});
   @override
@@ -385,6 +439,15 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
       workspace = true;
       status = '';
     });
+  }
+
+  Future<void> toggleListening() async {
+    final session = sessionId;
+    final on = state['listening'] != true;
+    if (on && state['voip'] != true && !await permission('audio')) return;
+    if (!mounted || session != sessionId || !connected) return;
+    await native.invokeMethod('listenAudio', on);
+    await refresh();
   }
 
   Future<void> join() async {
@@ -989,6 +1052,39 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
                                   : 'Other cameras are off',
                             ),
                           ),
+                        Wrap(
+                          spacing: 8,
+                          children: [
+                            OutlinedButton.icon(
+                              onPressed: () => guard(toggleListening),
+                              icon: Icon(
+                                state['listening'] == true
+                                    ? Icons.volume_up
+                                    : Icons.volume_off,
+                              ),
+                              label: Text(
+                                state['listening'] == true
+                                    ? 'Mute incoming audio'
+                                    : state['voip'] == true
+                                    ? 'Resume listening'
+                                    : 'Join audio',
+                              ),
+                            ),
+                            if (state['switchOutput'] == true)
+                              FilterChip(
+                                label: const Text('Speaker'),
+                                selected: state['speaker'] == true,
+                                onSelected: (v) => guard(() async {
+                                  await native.invokeMethod('speaker', v);
+                                  await refresh();
+                                }),
+                              ),
+                          ],
+                        ),
+                        IncomingChat(
+                          messages: state['messages'] as List? ?? const [],
+                          failed: state['chatReadError'] == true,
+                        ),
                       ],
                       const SizedBox(height: 12),
                       if (sample) ...[
