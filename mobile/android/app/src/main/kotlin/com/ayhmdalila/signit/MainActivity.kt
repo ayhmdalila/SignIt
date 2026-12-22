@@ -35,7 +35,7 @@ class MainActivity : FlutterActivity() {
         engine.platformViewsController.registry.registerViewFactory("signit/people",
             object: PlatformViewFactory(StandardMessageCodec.INSTANCE) {
                 override fun create(context: Context, id: Int, args: Any?) =
-                    People(context,this@MainActivity,meeting)
+                    People(context,this@MainActivity,MethodChannel(engine.dartExecutor.binaryMessenger,"signit/gallery/$id"))
             })
         channel.setMethodCallHandler { call,result ->
             fun arg(key:String) = call.argument<String>(key).orEmpty()

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'recognition.dart';
+import 'gallery.dart';
 
 part 'stream.dart';
 part 'usage.dart';
@@ -1038,11 +1039,8 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
                           'Other participants · ${state["others"] ?? 0}',
                           style: theme.textTheme.titleMedium,
                         ),
-                        if ((state['videos'] ?? 0) > 0)
-                          const AspectRatio(
-                            aspectRatio: 1.55,
-                            child: AndroidView(viewType: 'signit/people'),
-                          )
+                        if ((state['cameras'] as List?)?.isNotEmpty == true)
+                          MeetingGallery(cameras: state['cameras'] as List)
                         else
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 16),

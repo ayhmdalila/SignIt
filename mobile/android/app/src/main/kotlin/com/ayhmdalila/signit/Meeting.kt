@@ -124,9 +124,11 @@ class Meeting(private val activity: Activity, val notify: (String) -> Unit) :
     private fun others(): List<Long> = if (!connected) emptyList() else
         service.inMeetingUserList.orEmpty().filter { it != service.myUserID }
 
-    fun remoteIds(): List<Long> = others().filter {
-        service.getUserInfoById(it)?.videoStatus?.isSending == true
-    }.take(4)
+    private fun cameras() = others().mapNotNull { id ->
+        val user=service.getUserInfoById(id) ?: return@mapNotNull null
+        if(user.videoStatus?.isSending==true) mapOf("id" to id,"name" to user.userName.orEmpty().ifBlank { "Participant" })
+        else null
+    }
 
     private fun messages(): List<Map<String,String>> {
         val me=service.myUserID
@@ -172,7 +174,7 @@ class Meeting(private val activity: Activity, val notify: (String) -> Unit) :
             "listening" to (audio.isAudioConnected && !audio.isIncomingAudioStopped),
             "switchOutput" to (audio.isAudioConnected && audio.canSwitchAudioOutput()),
             "speaker" to (audio.isAudioConnected && audio.loudSpeakerStatus),
-            "connected" to true, "others" to others().size, "videos" to remoteIds().size, "chat" to publicChat(), "audio" to audioReady, "voip" to audio.isAudioConnected, "muted" to audio.isMyAudioMuted,
+            "connected" to true, "others" to others().size, "cameras" to cameras(), "chat" to publicChat(), "audio" to audioReady, "voip" to audio.isAudioConnected, "muted" to audio.isMyAudioMuted,
             "mic" to (audioReady && !audio.isMyAudioMuted && speech.sending),
             "camera" to (video.enabled && !service.inMeetingVideoController.isMyVideoMuted),
             "video" to videoReady)

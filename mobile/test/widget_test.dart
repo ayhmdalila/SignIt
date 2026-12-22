@@ -1,3 +1,4 @@
+import 'package:signit/gallery.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -5,6 +6,21 @@ import 'package:signit/main.dart';
 import 'package:signit/recognition.dart';
 
 void main() {
+  test('Gallery shares four slots across pins, pages and departures', () {
+    final pages = GalleryPages(), ids = List.generate(9, (i) => i + 1);
+    expect(pages.select(ids), [1, 2, 3, 4]);
+    pages.pins.add(2);
+    pages.page = 1;
+    expect(pages.select(ids), [2, 5, 6, 7]);
+    pages.pins.addAll([5, 6, 7]);
+    expect(pages.select(ids), [2, 5, 6, 7]);
+    expect(pages.count, 1);
+    pages.pins.remove(7);
+    pages.page = 5;
+    expect(pages.select(ids), [2, 5, 6, 9]);
+    expect(pages.select([1, 5, 6]), [5, 6, 1]);
+    expect(pages.page, 0);
+  });
   testWidgets(
     'Private Zoom chat is concealed until expanded and clears on removal',
     (tester) async {
