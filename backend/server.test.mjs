@@ -67,3 +67,14 @@ test('realtime mint only returns the ephemeral credential',async t=>{
    });
  assert.deepEqual(reply,[200,{clientSecret:'one-call',iceServers:[]}]);
 });
+
+test('hosted sign-in requires the configured domain and access code',async t=>{
+ const config={...env,SIGNIT_HOST:'example.org',SIGNIT_ACCESS_KEY:'a'.repeat(32)};
+ const headers={host:'example.org'};
+ const send=()=>post(t,config,'/zoom','123456789',undefined,headers);
+ assert.equal((await send())[0],401);
+ headers.authorization='Bearer '+config.SIGNIT_ACCESS_KEY;
+ assert.equal((await send())[0],200);
+ headers.host='other.example.org';
+ assert.equal((await send())[0],403);
+});

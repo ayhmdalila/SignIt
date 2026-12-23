@@ -17,7 +17,10 @@ class Video : ZoomSDKVideoSource {
     @Volatile var iris: IrisSession? = null
     @Volatile private var sender: ZoomSDKVideoSender? = null
     @Volatile private var running = false
+    @Volatile private var lastSend=0L
+    val sending get() = enabled && running && lastSend>0 && android.os.SystemClock.elapsedRealtime()-lastSend<2000
     @Volatile var enabled = false
+        set(value){ field=value; if(!value)lastSend=0L }
     override fun onInitialize(s: ZoomSDKVideoSender, caps: MutableList<ZoomSDKVideoCapability>?, selected: ZoomSDKVideoCapability?) { sender=s }
     override fun onPropertyChange(caps: MutableList<ZoomSDKVideoCapability>?, selected: ZoomSDKVideoCapability?) = Unit
     override fun onStartSend() { running=true }
@@ -47,7 +50,10 @@ class Video : ZoomSDKVideoSource {
             }
             buffer.flip()
             iris?.frame(buffer,image.width,image.height,image.imageInfo.rotationDegrees,image.imageInfo.timestamp)
-            if(enabled && running) sender?.sendVideoFrame(buffer,image.width,image.height,size,image.imageInfo.rotationDegrees)
+            if(enabled && running) sender?.let {
+                it.sendVideoFrame(buffer,image.width,image.height,size,image.imageInfo.rotationDegrees)
+                lastSend=android.os.SystemClock.elapsedRealtime()
+            }
         } finally { image.close() }
     }
 }

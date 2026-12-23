@@ -176,6 +176,7 @@ class Meeting(private val activity: Activity, val notify: (String) -> Unit) :
             "speaker" to (audio.isAudioConnected && audio.loudSpeakerStatus),
             "connected" to true, "others" to others().size, "cameras" to cameras(), "chat" to publicChat(), "audio" to audioReady, "voip" to audio.isAudioConnected, "muted" to audio.isMyAudioMuted,
             "mic" to (audioReady && !audio.isMyAudioMuted && speech.sending),
+            "cameraRequested" to video.enabled, "sendingVideo" to video.sending,
             "camera" to (video.enabled && !service.inMeetingVideoController.isMyVideoMuted),
             "video" to videoReady)
     }

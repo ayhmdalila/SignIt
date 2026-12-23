@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { createHmac } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 
 const maxBytes = 8 * 1024 * 1024;
@@ -13,14 +13,21 @@ export function meetingToken(env, meetingId, now = Math.floor(Date.now()/1000)) 
 }
 
 export function server(env, request = fetch) {
+  const hosted=!!env.SIGNIT_HOST;
+  const key=Buffer.from(env.SIGNIT_ACCESS_KEY||'');
+  if(hosted && (key.length<32 || !/^[a-z0-9.-]+$/.test(env.SIGNIT_HOST))) throw Error('Configure hosted domain and a strong access key');
   return createServer(async (req,res) => {
     const reply = (code,data) => {
       res.writeHead(code,{'Content-Type':'application/json','Cache-Control':'no-store'});
       res.end(JSON.stringify(data));
     };
     const fail = (status,error) => reply(status,{error});
-    // USB-only development service. Never expose this listener to a network.
-    if (req.headers.host !== '127.0.0.1:8787' || req.headers.origin ||
+    if(hosted){
+      const supplied=Buffer.from(req.headers.authorization||'');
+      const expected=Buffer.concat([Buffer.from('Bearer '),key]);
+      if(supplied.length!==expected.length || !timingSafeEqual(supplied,expected)) return fail(401,'Check SignIt access code.');
+    }
+    if (req.headers.host !== (env.SIGNIT_HOST||'127.0.0.1:8787') || req.headers.origin ||
         req.method !== 'POST' || req.headers['x-signit'] !== 'mobile') return fail(403,'Access denied');
     try {
       const chunks = [];
@@ -77,4 +84,5 @@ export function server(env, request = fetch) {
 }
 
 if(process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
-  server(process.env).listen(8787,'127.0.0.1',()=>console.log('SignIt USB backend ready'));
+  server(process.env).listen(process.env.SIGNIT_HOST?Number(process.env.PORT||8787):8787,
+    process.env.SIGNIT_HOST?'0.0.0.0':'127.0.0.1',()=>console.log('SignIt backend ready'));

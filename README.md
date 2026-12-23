@@ -70,3 +70,9 @@ Open PRs from feature branches into development, then development into staging, 
 Deployment is explicitly skipped. Before enabling it, choose free HTTPS hosting, implement authenticated judge sessions and rate limits, reserve API credit, provision separate development, staging and production environments and protect production approval. Keep credentials out of PR jobs. Configure Android tester signing separately. The debug artifact is for engineering tests only. Add macOS CI when runner access and signing are ready. No store publishing. Keep a free judge build, an approved meeting and backend accessible through January 5, 2027 ET. Include a permitted, captioned demo of at most three minutes and private technical verification.
 
 The original 0BSD LICENSE is unchanged. Third-party SDKs retain their own licenses.
+
+## Camera and remote sign-in
+
+After joining Zoom, choose **Share my camera**. With both mocks on, Zoom still receives your real front camera after consent and the sample stays local. Check visibility with another participant. The frame indicator only confirms the local SDK handoff.
+
+USB remains the default. For a private hosted test, run Node with backend/server.mjs behind an HTTPS proxy that preserves Host, limits request size and rate, and blocks direct access to the origin port. Set SIGNIT_HOST to the public hostname without scheme or port, PORT to the private listener port, and SIGNIT_ACCESS_KEY to a randomly generated high-entropy access code of at least 32 characters in the host secret store. Keep Zoom and Sign-Speak credentials there. Use separate credentials per environment. Never expose the development listener. Select **Server · USB** on the home screen and enter the trusted HTTPS URL and SignIt access code. These are held in memory until restart. This shared demo code grants access to provider usage, so rotate after testing and apply provider spending limits before wider distribution.

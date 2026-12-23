@@ -3,6 +3,13 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+const localServer = 'http://127.0.0.1:8787';
+String serverUrl = const String.fromEnvironment(
+  'BACKEND_URL',
+  defaultValue: localServer,
+);
+String accessCode = '';
+
 class ServiceError implements Exception {
   final String message;
   const ServiceError(this.message);
@@ -16,10 +23,7 @@ Future<Map<String, dynamic>> providerRequest(
   List<int> body,
   String field,
 ) async {
-  const url = String.fromEnvironment(
-    'BACKEND_URL',
-    defaultValue: 'http://127.0.0.1:8787',
-  );
+  final url = serverUrl;
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
   try {
     final uri = Uri.parse('$url/$path');
@@ -29,6 +33,9 @@ Future<Map<String, dynamic>> providerRequest(
     final req = await client.postUrl(uri);
     req.followRedirects = false;
     req.headers.set('X-SignIt', 'mobile');
+    if (uri.scheme == 'https') {
+      req.headers.set('Authorization', 'Bearer $accessCode');
+    }
     req.add(body);
     final response = await req.close().timeout(const Duration(seconds: 80));
     final json = jsonDecode(await utf8.decoder.bind(response).join());
@@ -39,8 +46,10 @@ Future<Map<String, dynamic>> providerRequest(
   } on ServiceError {
     rethrow;
   } catch (_) {
-    throw const ServiceError(
-      'Cannot reach SignIt. Check the USB server and retry.',
+    throw ServiceError(
+      url == localServer
+          ? 'Local SignIt server unavailable. Connect the development phone or choose a hosted server.'
+          : 'Cannot reach the hosted SignIt server. Check your connection and server address.',
     );
   } finally {
     client.close(force: true);

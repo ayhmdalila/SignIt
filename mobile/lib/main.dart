@@ -141,6 +141,76 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> chooseServer() async {
+    var address = serverUrl == localServer ? '' : serverUrl;
+    var code = '';
+    final selected = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('SignIt server'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Only use a trusted SignIt server. It receives meeting IDs and manual clips. Settings last until restart.',
+              ),
+              TextFormField(
+                initialValue: address,
+                decoration: const InputDecoration(
+                  labelText: 'HTTPS server URL',
+                ),
+                onChanged: (v) => address = v.trim(),
+              ),
+              TextField(
+                obscureText: true,
+                enableSuggestions: false,
+                autocorrect: false,
+                decoration: const InputDecoration(
+                  labelText: 'SignIt access code',
+                ),
+                onChanged: (v) => code = v.trim(),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Use USB'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Use HTTPS'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || selected == null) return;
+    if (selected) {
+      final uri = Uri.tryParse(address);
+      if (uri == null ||
+          uri.scheme != 'https' ||
+          uri.host.isEmpty ||
+          uri.userInfo.isNotEmpty ||
+          uri.port != 443 ||
+          uri.hasQuery ||
+          uri.hasFragment ||
+          (uri.path != '' && uri.path != '/') ||
+          code.isEmpty) {
+        message('Enter a trusted HTTPS domain and SignIt access code.');
+        return;
+      }
+      serverUrl = uri.origin;
+      accessCode = code;
+    } else {
+      serverUrl = localServer;
+      accessCode = '';
+    }
+    message('Server selection updated.');
+  }
+
+  bool pendingShare = false;
   bool sample = true;
   Future<void> chooseInputs() async {
     if (!mounted || workspace) return;
@@ -326,6 +396,12 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
         if (call.arguments.toString().startsWith('Preview ready')) {
           cameraReady = true;
           if (waitingCamera) guard(startStream);
+          if (pendingShare) {
+            guard(sendCamera);
+          }
+        }
+        if (call.arguments.toString().startsWith('Camera unavailable')) {
+          pendingShare = false;
         }
         message(call.arguments as String);
         await refresh();
@@ -352,7 +428,7 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
     if (s == AppLifecycleState.paused && workspace) {
       pause();
       setState(() {
-        preview = false;
+        pendingShare = cameraReady = preview = false;
       });
     }
   }
@@ -372,6 +448,7 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
     }
     setState(() {
       state = data;
+      if (!connected) pendingShare = false;
       if (!mic && auto) {
         auto = false;
         guard(() => native.invokeMethod<void>('cancelSpeech'));
@@ -418,11 +495,52 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
     return ok;
   }
 
+  Future<void> sendCamera() async {
+    pendingShare = false;
+    if (!preview || !cameraReady || !connected) return;
+    await native.invokeMethod('camera', true);
+    await refresh();
+  }
+
+  Future<void> toggleShare() async {
+    if (pendingShare) {
+      setState(() => pendingShare = false);
+      return;
+    }
+    if (sharing || state['cameraRequested'] == true) {
+      await native.invokeMethod('camera', false);
+      await refresh();
+      return;
+    }
+    final session = sessionId;
+    if (!preview) {
+      if (!await confirm(
+        'Share your front camera?',
+        sample
+            ? 'Everyone in Zoom will see your real camera. The sample stays separate for translation.'
+            : 'Everyone in Zoom will see your camera. Translation stays under your control.',
+      )) {
+        return;
+      }
+      if (!mounted || !connected || sessionId != session) return;
+      await camera();
+    }
+    if (!mounted || sessionId != session || !connected || !preview) return;
+    if (cameraReady) {
+      await sendCamera();
+    } else {
+      setState(() => pendingShare = true);
+    }
+  }
+
   Future<void> camera() async {
     cameraReady = false;
     if (preview) {
       if (streaming || waitingCamera) pause();
-      if (sharing) await native.invokeMethod('camera', false);
+      pendingShare = false;
+      if (sharing || state['cameraRequested'] == true) {
+        await native.invokeMethod('camera', false);
+      }
       setState(() => preview = false);
       return;
     }
@@ -676,7 +794,7 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
     streamConsent = resumeStream = false;
     sessionId++;
     joiningDetails = null;
-    clipConsent = cameraReady = false;
+    pendingShare = clipConsent = cameraReady = false;
     generation++;
     timer?.cancel();
     if (!practice && Platform.isAndroid) await native.invokeMethod('leave');
@@ -892,6 +1010,15 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
                         label: const Text('Microsoft Teams'),
                         onPressed: () => guard(teamsOptions),
                       ),
+                      TextButton.icon(
+                        onPressed: chooseServer,
+                        icon: const Icon(Icons.dns_outlined),
+                        label: Text(
+                          serverUrl == localServer
+                              ? 'Server · USB'
+                              : 'Server · ${Uri.parse(serverUrl).host}',
+                        ),
+                      ),
                       if (hasLast) ...[
                         const SizedBox(height: 16),
                         Row(
@@ -1039,6 +1166,30 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
                           'Other participants · ${state["others"] ?? 0}',
                           style: theme.textTheme.titleMedium,
                         ),
+                        FilledButton.icon(
+                          onPressed: () => guard(toggleShare),
+                          icon: Icon(
+                            sharing ? Icons.videocam_off : Icons.videocam,
+                          ),
+                          label: Text(
+                            pendingShare
+                                ? 'Cancel camera start'
+                                : sharing || state['cameraRequested'] == true
+                                ? 'Stop sharing video'
+                                : 'Share my camera',
+                          ),
+                        ),
+                        Text(
+                          state['video'] != true
+                              ? 'Zoom external camera unavailable'
+                              : sharing
+                              ? (state['sendingVideo'] == true
+                                    ? 'Camera frames sent to Zoom'
+                                    : 'Zoom camera on · waiting for frames')
+                              : state['cameraRequested'] == true
+                              ? 'Video not active · check host permissions'
+                              : 'Your Zoom camera is off',
+                        ),
                         if ((state['cameras'] as List?)?.isNotEmpty == true)
                           MeetingGallery(cameras: state['cameras'] as List)
                         else
@@ -1100,7 +1251,8 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
                         const Text(
                           'Sample only · Hello1 by E5SUON · CC BY-SA 3.0 · Silent conversion · Wikimedia Commons',
                         ),
-                      ] else if (preview || !connected)
+                      ],
+                      if (preview || (!sample && !connected))
                         ClipRRect(
                           borderRadius: BorderRadius.circular(24),
                           child: ColoredBox(
@@ -1130,7 +1282,7 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
                       Wrap(
                         spacing: 6,
                         children: [
-                          if (!sample)
+                          if (!sample || preview)
                             TextButton.icon(
                               onPressed: busy ? null : () => guard(camera),
                               icon: const Icon(Icons.videocam_outlined),
@@ -1162,23 +1314,6 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
                         Wrap(
                           spacing: 8,
                           children: [
-                            if (!sample)
-                              OutlinedButton(
-                                onPressed: preview && state['video'] == true
-                                    ? () => guard(() async {
-                                        await native.invokeMethod(
-                                          'camera',
-                                          !sharing,
-                                        );
-                                        await refresh();
-                                      })
-                                    : null,
-                                child: Text(
-                                  sharing
-                                      ? 'Stop sharing video'
-                                      : 'Share video',
-                                ),
-                              ),
                             OutlinedButton(
                               onPressed: state['audio'] == true
                                   ? () => guard(() => enableSpeech(!mic))
