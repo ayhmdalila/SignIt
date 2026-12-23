@@ -37,6 +37,11 @@ class MainActivity : FlutterActivity() {
         meeting=Meeting(this) { text -> runOnUiThread { channel.invokeMethod("status",text) } }
         iris = IrisSession(this) { channel.invokeMethod("iris",it) }
         meeting.video.iris=iris
+        engine.platformViewsController.registry.registerViewFactory("signit/sample",
+            object: PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+                override fun create(context: Context, id: Int, args: Any?) =
+                    SamplePlayer(context,MethodChannel(engine.dartExecutor.binaryMessenger,"signit/sample/$id"))
+            })
         engine.platformViewsController.registry.registerViewFactory("signit/camera",
             object: PlatformViewFactory(StandardMessageCodec.INSTANCE) {
                 override fun create(context: Context, id: Int, args: Any?) =
@@ -57,6 +62,15 @@ class MainActivity : FlutterActivity() {
                     "cancelSpeech" -> meeting.speech.cancel()
                     "loadUsage" -> return@setMethodCallHandler result.success(getSharedPreferences("usage",0).getString("demo",null))
                     "saveUsage" -> getSharedPreferences("usage",0).edit().putString("demo",arg("data")).apply()
+                    "loadPreferences" -> return@setMethodCallHandler result.success(getSharedPreferences("settings",0).getString("preferences",null))
+                    "savePreferences" -> {
+                        val json = call.arguments as? String
+                        if(json == null) {
+                            result.error("preferences","Expected a JSON string.",null)
+                            return@setMethodCallHandler
+                        }
+                        getSharedPreferences("settings",0).edit().putString("preferences",json).apply()
+                    }
                     "teams" -> startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(arg("url"))))
                     "permission" -> {
                         val p=if(arg("kind")=="camera") Manifest.permission.CAMERA else Manifest.permission.RECORD_AUDIO
@@ -81,6 +95,15 @@ class MainActivity : FlutterActivity() {
                         return@setMethodCallHandler
                     }
                     "stop" -> capture?.stop()
+                    "rotateCamera" -> {
+                        val degrees = call.arguments as? Int ?: -1
+                        if(degrees !in listOf(0,90,180,270)) {
+                            result.error("rotation","Use 0, 90, 180 or 270 degrees.",null)
+                            return@setMethodCallHandler
+                        }
+                        meeting.video.rotationOffset = degrees
+                        capture?.setCameraRotation(degrees)
+                    }
                     "camera" -> meeting.camera(call.arguments==true)
                     "mic" -> meeting.mic(call.arguments==true)
                     "listenAudio" -> meeting.listenAudio(call.arguments==true)

@@ -19,7 +19,12 @@ class GalleryPages {
 
 class MeetingGallery extends StatefulWidget {
   final List cameras;
-  const MeetingGallery({super.key, required this.cameras});
+  final bool compact;
+  const MeetingGallery({
+    super.key,
+    required this.cameras,
+    this.compact = false,
+  });
   @override
   State<MeetingGallery> createState() => _MeetingGalleryState();
 }
@@ -32,6 +37,7 @@ class _MeetingGalleryState extends State<MeetingGallery> {
   List<int> visible = [], sent = [];
   double drag = 0;
   bool failed = false;
+  bool? sentCompact;
 
   @override
   void didChangeDependencies() {
@@ -61,10 +67,14 @@ class _MeetingGalleryState extends State<MeetingGallery> {
         viewport == null ||
         bounds.overlaps(viewport.localToGlobal(Offset.zero) & viewport.size);
     final next = inView ? visible : pages.pins.toList();
-    if (listEquals(sent, next)) return;
+    if (sentCompact == widget.compact && listEquals(sent, next)) return;
+    sentCompact = widget.compact;
     sent = next;
     try {
-      await channel!.invokeMethod<void>('show', next);
+      await channel!.invokeMethod<void>('show', {
+        'ids': next,
+        'compact': widget.compact,
+      });
       if (mounted && failed) setState(() => failed = false);
     } on PlatformException {
       if (mounted && identical(sent, next)) setState(() => failed = true);
@@ -84,13 +94,18 @@ class _MeetingGalleryState extends State<MeetingGallery> {
         person['id'] as int: person['name'] as String,
     };
     visible = pages.select(names.keys.toList());
-    final cols = visible.length > 1 ? 2 : 1, rows = visible.length > 2 ? 2 : 1;
+    final cols = widget.compact
+            ? visible.length
+            : visible.length > 1
+            ? 2
+            : 1,
+        rows = !widget.compact && visible.length > 2 ? 2 : 1;
     schedule();
     return Column(
       children: [
         AspectRatio(
           key: surface,
-          aspectRatio: 1.55,
+          aspectRatio: widget.compact ? 4.1 : 1.55,
           child: Stack(
             fit: StackFit.expand,
             children: [
@@ -153,28 +168,29 @@ class _MeetingGalleryState extends State<MeetingGallery> {
             },
             child: const Text('Retry gallery'),
           ),
-        Row(
-          children: [
-            IconButton(
-              tooltip: 'Previous participants',
-              onPressed: pages.page > 0 ? () => move(-1) : null,
-              icon: const Icon(Icons.chevron_left),
-            ),
-            Expanded(
-              child: Text(
-                pages.pins.length == 4
-                    ? 'Unpin to browse'
-                    : 'Page ${pages.page + 1} of ${pages.count} · ${pages.pins.length} pinned',
-                textAlign: TextAlign.center,
+        if (pages.count > 1 || pages.pins.length == 4 || !widget.compact)
+          Row(
+            children: [
+              IconButton(
+                tooltip: 'Previous participants',
+                onPressed: pages.page > 0 ? () => move(-1) : null,
+                icon: const Icon(Icons.chevron_left),
               ),
-            ),
-            IconButton(
-              tooltip: 'Next participants',
-              onPressed: pages.page + 1 < pages.count ? () => move(1) : null,
-              icon: const Icon(Icons.chevron_right),
-            ),
-          ],
-        ),
+              Expanded(
+                child: Text(
+                  pages.pins.length == 4
+                      ? 'Unpin to browse'
+                      : 'Page ${pages.page + 1} of ${pages.count} · ${pages.pins.length} pinned',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+              IconButton(
+                tooltip: 'Next participants',
+                onPressed: pages.page + 1 < pages.count ? () => move(1) : null,
+                icon: const Icon(Icons.chevron_right),
+              ),
+            ],
+          ),
       ],
     );
   }

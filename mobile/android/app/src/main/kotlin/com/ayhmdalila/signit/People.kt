@@ -11,6 +11,7 @@ import us.zoom.sdk.MobileRTCVideoView
 class People(context: Context, private val owner: LifecycleOwner, private val channel: MethodChannel) :
     PlatformView, DefaultLifecycleObserver {
     private val view = MobileRTCVideoView(context)
+    private var compact=false
     private var selected = emptyList<Long>()
     private val attached = mutableSetOf<Long>()
     private var active = false
@@ -27,8 +28,8 @@ class People(context: Context, private val owner: LifecycleOwner, private val ch
                 manager.removeAttendeeVideoUnit(id)
                 attached.remove(id)
             }
-            val cols = if (selected.size <= 1) 1 else 2
-            val rows = if (selected.size <= 2) 1 else 2
+            val cols = if(compact) selected.size.coerceAtLeast(1) else if (selected.size <= 1) 1 else 2
+            val rows = if (compact || selected.size <= 2) 1 else 2
             selected.forEachIndexed { index, id ->
                 val tile = MobileRTCVideoUnitRenderInfo(index % cols * (100 / cols),
                     index / cols * (100 / rows),100 / cols,100 / rows).apply {
@@ -46,7 +47,8 @@ class People(context: Context, private val owner: LifecycleOwner, private val ch
         channel.setMethodCallHandler { call,result ->
             if (call.method != "show") result.notImplemented()
             else {
-                selected = (call.arguments as List<*>).filterIsInstance<Number>().map { it.toLong() }.distinct().take(4)
+                compact=call.argument<Boolean>("compact")==true
+                selected = call.argument<List<*>>("ids").orEmpty().filterIsInstance<Number>().map { it.toLong() }.distinct().take(4)
                 refresh.run()
                 result.success(null)
             }

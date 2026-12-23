@@ -166,7 +166,7 @@ class IrisSession(private val context: Context, private val emit: (Map<String,An
             val obj = runCatching { JSONObject(String(bytes,Charsets.UTF_8)) }.getOrNull() ?: return
             val id = obj.optString("item_id")
             when(val type=obj.optString("type")) {
-                "session.waiting" -> event("waiting")
+                "session.waiting" -> if(!admitted) event("waiting",obj.optInt("queue_position",0).toString())
                 "session.admitted" -> { admitted=true; event("ready") }
                 "sign_activity_detection.activity" -> event(if(obj.optString("state")=="signing") "signing" else "idle")
                 "slr.started","slr.stopped" -> event(type,id=id)
@@ -182,7 +182,7 @@ class IrisSession(private val context: Context, private val emit: (Map<String,An
         override fun onStateChange() {
             if(current !== this) return
             when(channel?.state()) {
-                DataChannel.State.OPEN -> {open=true;event("waiting")}
+                DataChannel.State.OPEN -> {open=true;if(!admitted) event("opened")}
                 DataChannel.State.CLOSED -> fail("IRIS disconnected")
                 else -> Unit
             }

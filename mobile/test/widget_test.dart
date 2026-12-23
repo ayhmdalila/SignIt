@@ -1,3 +1,4 @@
+import 'package:signit/sample_video.dart';
 import 'package:signit/gallery.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -5,7 +6,104 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:signit/main.dart';
 import 'package:signit/recognition.dart';
 
+Future<void> openDebug(WidgetTester tester) async {
+  await tester.tap(find.byTooltip('Settings'));
+  await tester.pumpAndSettle();
+  await tester.scrollUntilVisible(
+    find.byType(Switch),
+    150,
+    scrollable: find.byType(Scrollable).last,
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(find.byType(Switch));
+  await tester.pumpAndSettle();
+  await tester.scrollUntilVisible(
+    find.text('Debug controls'),
+    150,
+    scrollable: find.byType(Scrollable).last,
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Debug controls'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> closeDebug(WidgetTester tester) async {
+  await tester.pageBack();
+  await tester.pumpAndSettle();
+  await tester.pageBack();
+  await tester.pumpAndSettle();
+}
+
 void main() {
+  testWidgets('Light and dark home, private camera preview and call review', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(380, 780));
+    addTearDown(() {
+      themeMode.value = ThemeMode.system;
+      return tester.binding.setSurfaceSize(null);
+    });
+    await tester.pumpWidget(const SignIt());
+    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+      themeMode.value = mode;
+      await tester.pumpAndSettle();
+      expect(
+        Theme.of(tester.element(find.text('SignIt'))).brightness,
+        mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
+      );
+    }
+    await tester.enterText(find.byType(TextField), '123456789');
+    await tester.tap(find.text('Join'));
+    await tester.pumpAndSettle();
+    expect(find.text('Preview camera'), findsOneWidget);
+    final dynamic relay = tester.state(find.byType(Relay));
+    relay.update(() {
+      relay.state = <dynamic, dynamic>{
+        'connected': true,
+        'audio': false,
+        'others': 0,
+        'chat': false,
+      };
+      relay.sample = false;
+    });
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Review'));
+    await tester.pumpAndSettle();
+    expect(find.text('Review phrase'), findsOneWidget);
+    expect(find.text('Both'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets(
+    'Long offline sample decodes its timeline and corrects the draft',
+    (tester) async {
+      final bytes = await tester.runAsync(
+        () => rootBundle.load('assets/alphabet.mp4'),
+      );
+      expect(
+        String.fromCharCodes(
+          bytes!.buffer.asUint8List(bytes.offsetInBytes + 4, 4),
+        ),
+        'ftyp',
+      );
+      expect(
+        {
+          for (int ms = 17500; ms < 41000; ms += 100)
+            sampleCaption(ms).split(' ').last,
+        }.join(),
+        'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+      );
+      expect(sampleCaption(45000), contains('alphabet'));
+      final phrases = <Phrase>[];
+      const Mock(
+        sample: true,
+        extended: true,
+      ).recognize(null).listen(phrases.add);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(seconds: 2));
+      expect(phrases.map((p) => p.finalResult), [false, true]);
+      expect(phrases.last.text, contains('fingerspell'));
+    },
+  );
   test('Gallery shares four slots across pins, pages and departures', () {
     final pages = GalleryPages(), ids = List.generate(9, (i) => i + 1);
     expect(pages.select(ids), [1, 2, 3, 4]);
@@ -50,30 +148,20 @@ void main() {
   ) async {
     await tester.pumpWidget(const SignIt());
     await tester.pumpAndSettle();
-    expect(
-      tester
-          .widgetList<SwitchListTile>(find.byType(SwitchListTile))
-          .every((s) => s.value),
-      isTrue,
-    );
-    await tester.tap(find.text('Continue'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Practice without joining'));
-    await tester.tap(find.text('Practice without joining'));
+    expect(find.text('Choose test inputs'), findsNothing);
+    expect(find.text('Join'), findsOneWidget);
+    await tester.tap(find.text('Practice'));
     await tester.pump();
     await tester.tap(find.text('Mock sign'));
     await tester.pump(const Duration(seconds: 2));
     expect(find.text('Hello!'), findsOneWidget);
-    await tester.tap(find.text('Back'));
+    await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Mock sign video'));
-    await tester.tap(find.text('Mock sign video').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Mock transcription'));
-    await tester.tap(find.text('Continue'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Practice without joining'));
-    await tester.tap(find.text('Practice without joining'));
+    await openDebug(tester);
+    await tester.tap(find.byType(Switch).at(1));
+    await closeDebug(tester);
+    await tester.ensureVisible(find.text('Practice'));
+    await tester.tap(find.text('Practice'));
     await tester.pump();
     await tester.tap(find.text('Translate sample'));
     await tester.pump(const Duration(milliseconds: 400));
@@ -107,20 +195,37 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(const SignIt());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Mock sign video').last);
-    await tester.tap(find.text('Continue'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Rejoin last meeting'));
+    await tester.tap(find.text('Rejoin'));
     await tester.pumpAndSettle();
     expect(find.text('Agree and join Zoom'), findsOneWidget);
-    expect(find.text('test-only'), findsNothing);
+    expect(
+      tester.widget<EditableText>(find.byType(EditableText).last).obscureText,
+      isTrue,
+    );
     expect(calls, ['hasLast', 'last']);
-    await tester.tap(find.text('Leave'));
+    await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Forget last meeting'));
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Forget meeting'),
+      150,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Forget meeting'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Forget'));
     await tester.pumpAndSettle();
     expect(calls.last, 'forget');
-    expect(find.text('Rejoin last meeting'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<TextButton>(find.widgetWithText(TextButton, 'Rejoin'))
+          .onPressed,
+      isNull,
+    );
   });
   test('Only Zoom meeting links and numeric IDs are accepted', () {
     expect(
@@ -140,11 +245,11 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(const SignIt());
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Mock sign video').last);
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Practice without joining'));
-      await tester.tap(find.text('Practice without joining'));
+      await openDebug(tester);
+      await tester.tap(find.byType(Switch).first);
+      await closeDebug(tester);
+      await tester.ensureVisible(find.text('Practice'));
+      await tester.tap(find.text('Practice'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Mock sign'));
       await tester.pump();

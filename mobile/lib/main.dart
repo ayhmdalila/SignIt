@@ -7,39 +7,110 @@ import 'package:flutter/services.dart';
 
 import 'recognition.dart';
 import 'gallery.dart';
+import 'sample_video.dart';
 
 part 'stream.dart';
 part 'usage.dart';
+part 'settings.dart';
+part 'call.dart';
+part 'pages.dart';
 
 void main() => runApp(const SignIt());
 
+final themeMode = ValueNotifier(ThemeMode.system);
+final textScale = ValueNotifier(1.0);
+
 class SignIt extends StatelessWidget {
   const SignIt({super.key});
-  ThemeData theme(Brightness b) => ThemeData(
-    colorScheme: ColorScheme.fromSeed(
-      seedColor: const Color(0xff006b60),
-      brightness: b,
-      contrastLevel: .25,
-    ),
-    inputDecorationTheme: const InputDecorationTheme(
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.all(Radius.circular(16)),
+  ThemeData theme(Brightness b) {
+    final dark = b == Brightness.dark;
+    final scheme =
+        ColorScheme.fromSeed(
+          seedColor: const Color(0xff6042d6),
+          brightness: b,
+        ).copyWith(
+          primary: Color(dark ? 0xffc7baff : 0xff5836ca),
+          onPrimary: Color(dark ? 0xff201445 : 0xffffffff),
+          surface: Color(dark ? 0xff141419 : 0xfffdfdff),
+          onSurface: Color(dark ? 0xfff5f4fa : 0xff19181f),
+          surfaceContainerLow: Color(dark ? 0xff202026 : 0xfff2f2f7),
+        );
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(16),
+    );
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(16),
+      borderSide: BorderSide(color: scheme.outlineVariant),
+    );
+    return ThemeData(
+      useMaterial3: true,
+      colorScheme: scheme,
+      scaffoldBackgroundColor: scheme.surface,
+      appBarTheme: AppBarTheme(
+        backgroundColor: scheme.surface,
+        scrolledUnderElevation: 0,
+        centerTitle: false,
+        titleTextStyle: TextStyle(
+          color: scheme.onSurface,
+          fontWeight: FontWeight.w600,
+          fontSize: 22,
+          letterSpacing: -.6,
+        ),
       ),
-    ),
-    filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(minimumSize: const Size(56, 52)),
-    ),
-    outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(minimumSize: const Size(56, 52)),
-    ),
-  );
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: scheme.surfaceContainerLow,
+        border: border,
+        enabledBorder: border,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 18,
+          vertical: 18,
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(52, 54),
+          shape: shape,
+          textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 17),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(48, 50),
+          shape: shape,
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          minimumSize: const Size(48, 48),
+          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        ),
+      ),
+    );
+  }
+
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'SignIt',
-    debugShowCheckedModeBanner: false,
-    theme: theme(Brightness.light),
-    darkTheme: theme(Brightness.dark),
-    home: const Relay(),
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([themeMode, textScale]),
+    builder: (_, child) => MaterialApp(
+      title: 'SignIt',
+      debugShowCheckedModeBanner: false,
+      themeMode: themeMode.value,
+      theme: theme(Brightness.light),
+      darkTheme: theme(Brightness.dark),
+      builder: (ctx, child) {
+        final m = MediaQuery.of(ctx);
+        return MediaQuery(
+          data: m.copyWith(
+            textScaler: TextScaler.linear(
+              m.textScaler.scale(16) / 16 * textScale.value,
+            ),
+          ),
+          child: child!,
+        );
+      },
+      home: const Relay(),
+    ),
   );
 }
 
@@ -225,69 +296,88 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
   }
 
   bool pendingShare = false;
-  bool sample = true;
-  Future<void> chooseInputs() async {
-    if (!mounted || workspace) return;
-    var video = sample, simulated = !live;
-    final applied = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, rebuild) => AlertDialog(
-          title: const Text('Choose test inputs'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Mock sign video'),
-                  subtitle: Text(
-                    video
-                        ? 'ASL Hello · camera off'
-                        : 'Use your camera on request',
-                  ),
-                  value: video,
-                  onChanged: (v) => rebuild(() => video = v),
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Mock transcription'),
-                  subtitle: Text(
-                    simulated
-                        ? 'Scripted text · no IRIS credits'
-                        : 'Live IRIS 5 · uses credits',
-                  ),
-                  value: simulated,
-                  onChanged: (v) => rebuild(() => simulated = v),
-                ),
-                if (video && !simulated)
-                  const Text(
-                    'Only confirmed sample uploads use credits. Playback stays local.',
-                  ),
-              ],
-            ),
-          ),
-          actions: [
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Continue'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (mounted) {
-      setState(() {
-        sample = applied == true ? video : true;
-        live = applied == true && !simulated;
-        fail = false;
-      });
-    }
+  bool longSample = false;
+  final revision = ValueNotifier<int>(0);
+  final cameraKey = GlobalKey();
+  bool expandedGallery = false;
+  bool debugMode = false,
+      videoOutput = true,
+      speechOutput = true,
+      chatOutput = true;
+  int rotation = 0;
+  static const defaultLive =
+      String.fromEnvironment('IRIS_MODE', defaultValue: 'mock') == 'live';
+  void resetDebug() {
+    live = defaultLive;
+    sample = !live;
+    fail = false;
+    handsFree = videoOutput = speechOutput = chatOutput = true;
+    longSample = false;
   }
 
-  bool live =
-      const String.fromEnvironment('IRIS_MODE', defaultValue: 'mock') == 'live';
+  Future<void> saveSettings() async {
+    if (!Platform.isAndroid) return;
+    await native.invokeMethod(
+      'savePreferences',
+      jsonEncode({
+        'theme': themeMode.value.name,
+        'scale': textScale.value,
+        'rotation': rotation,
+        'debug': debugMode,
+        'live': live,
+        'sample': sample,
+        'long': longSample,
+        'handsFree': handsFree,
+        'video': videoOutput,
+        'speech': speechOutput,
+        'chat': chatOutput,
+        'large': large,
+        'fail': fail,
+      }),
+    );
+  }
+
+  Future<void> loadSettings() async {
+    final raw = await native.invokeMethod<String>('loadPreferences');
+    if (raw == null || !mounted || workspace) return;
+    final p = jsonDecode(raw) as Map;
+    themeMode.value = ThemeMode.values.byName(p['theme']);
+    textScale.value = (p['scale'] as num).toDouble();
+    setState(() {
+      rotation = p['rotation'];
+      large = p['large'] == true;
+      debugMode = p['debug'] == true;
+      if (debugMode) {
+        live = p['live'];
+        sample = p['sample'];
+        longSample = p['long'];
+        handsFree = p['handsFree'];
+        videoOutput = p['video'];
+        speechOutput = p['speech'];
+        chatOutput = p['chat'];
+        fail = p['fail'] == true;
+      }
+    });
+  }
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) revision.value++;
+    });
+  }
+
+  void reviewFinal() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && connected && !paused && !auto && draft.text.isNotEmpty) {
+        showReview();
+      }
+    });
+  }
+
+  bool live = defaultLive;
+  bool sample = !defaultLive;
   bool workspace = false,
       preview = false,
       busy = false,
@@ -387,14 +477,14 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
   Map<dynamic, dynamic> state = {};
   Timer? timer;
   bool get connected => state['connected'] == true;
-  bool get mic => connected && state['mic'] == true;
-  bool get chat => connected && state['chat'] == true;
+  bool get mic => speechOutput && connected && state['mic'] == true;
+  bool get chat => chatOutput && connected && state['chat'] == true;
   bool get sharing => connected && state['camera'] == true;
   bool get ready => !busy && !paused && draft.text.trim().isNotEmpty;
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => chooseInputs());
+    if (Platform.isAndroid) guard(loadSettings);
     WidgetsBinding.instance.addObserver(this);
     guard(() async {
       final found = await native.invokeMethod<bool>("hasLast");
@@ -439,6 +529,7 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
     endStream();
     meterTeams();
     teamsClock.stop();
+    revision.dispose();
     native.setMethodCallHandler(null);
     WidgetsBinding.instance.removeObserver(this);
     for (final c in [meeting, name, pass, draft]) {
@@ -521,7 +612,7 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
 
   Future<void> sendCamera() async {
     pendingShare = false;
-    if (!preview || !cameraReady || !connected) return;
+    if (!videoOutput || !preview || !cameraReady || !connected) return;
     await native.invokeMethod('camera', true);
     await refresh();
   }
@@ -534,6 +625,10 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
     if (sharing || state['cameraRequested'] == true) {
       await native.invokeMethod('camera', false);
       await refresh();
+      return;
+    }
+    if (!videoOutput) {
+      message('Video output is off in Debug.');
       return;
     }
     final session = sessionId;
@@ -568,7 +663,16 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
       setState(() => preview = false);
       return;
     }
-    if (await permission('camera') && mounted) setState(() => preview = true);
+    final session = sessionId;
+    if (await permission('camera') &&
+        mounted &&
+        workspace &&
+        session == sessionId) {
+      await native.invokeMethod('rotateCamera', rotation);
+      if (mounted && workspace && session == sessionId) {
+        setState(() => preview = true);
+      }
+    }
   }
 
   void open(bool local) {
@@ -578,6 +682,11 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
       return;
     }
     setState(() {
+      if (local && !debugMode && !teams) {
+        sample = true;
+        live = false;
+        longSample = Platform.isAndroid;
+      }
       practice = local;
       workspace = true;
       status = '';
@@ -668,7 +777,7 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
       final current = generation;
       if (!await confirm(
             'Translate sample once?',
-            'Send the silent Hello sample to Sign-Speak for one paid recognition request? Media and results may remain there for 30 days.',
+            'Send the silent ${longSample ? "45-second ASL" : "2-second Hello"} sample to Sign-Speak for one paid recognition request? Media and results may remain there for 30 days.',
           ) ||
           !mounted ||
           current != generation ||
@@ -715,7 +824,9 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
     try {
       Uint8List? bytes;
       if (live && sample) {
-        final data = await rootBundle.load('assets/hello.mp4');
+        final data = await rootBundle.load(
+          longSample ? 'assets/alphabet.mp4' : 'assets/hello.mp4',
+        );
         if (!mounted || generation != turn) return;
         bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
       } else if (live) {
@@ -733,7 +844,7 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
       }
       final Recognizer engine = live
           ? Iris(onUsage: (s) => wallet.add(recognition: s))
-          : Mock(fail: fail, sample: sample);
+          : Mock(fail: fail, sample: sample, extended: sample && longSample);
       await for (final phrase in engine.recognize(bytes)) {
         if (!mounted || generation != turn) return;
         if (!phrase.finalResult) {
@@ -745,6 +856,7 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
           draft.text = phrase.text;
           status = 'Review your phrase';
         });
+        reviewFinal();
         WidgetsBinding.instance.addPostFrameCallback((_) {
           final target = reviewKey.currentContext;
           if (mounted && target != null && generation == turn && !auto) {
@@ -769,6 +881,10 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
   }
 
   Future<void> deliver(bool voice, bool post, {bool automatic = false}) async {
+    if ((voice && !speechOutput) || (post && !chatOutput)) {
+      message('Output disabled in Debug.');
+      return;
+    }
     final text = draft.text.trim();
     if (text.isEmpty || paused || !connected) return;
     final turn = generation;
@@ -814,6 +930,7 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
     meterTeams();
     teamsClock.stop();
     teams = false;
+    expandedGallery = false;
     queue.clear();
     streamConsent = resumeStream = false;
     sessionId++;
@@ -827,6 +944,7 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
       state = {};
       workspace = preview = paused = busy = auto = recording = false;
       practice = true;
+      if (!debugMode) resetDebug();
       draft.clear();
       pass.clear();
       meeting.clear();
@@ -835,621 +953,17 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context), colors = theme.colorScheme;
-    final pending = state['joining'] == true;
-    final actions = Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        FilledButton(
-          onPressed: ready && mic
-              ? () => guard(() => deliver(true, false))
-              : null,
-          child: const Text('Speak'),
-        ),
-        OutlinedButton(
-          onPressed: ready && chat
-              ? () => guard(() => deliver(false, true))
-              : null,
-          child: const Text('Send to chat'),
-        ),
-        OutlinedButton(
-          onPressed: ready && chat && mic
-              ? () => guard(() => deliver(true, true))
-              : null,
-          child: const Text('Both'),
-        ),
-      ],
-    );
-    return PopScope(
-      canPop: !workspace,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) guard(leave);
-      },
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text(
-            'SignIt',
-            style: TextStyle(fontWeight: FontWeight.w800),
-          ),
-          actions: [
-            if (!workspace)
-              TextButton.icon(
-                onPressed: () => guard(() => showWallet(context, wallet)),
-                icon: const Icon(Icons.account_balance_wallet_outlined),
-                label: const Text('Usage'),
-              ),
-            if (workspace)
-              TextButton.icon(
-                onPressed: () => guard(leave),
-                icon: const Icon(Icons.logout),
-                label: Text(practice ? 'Back' : 'Leave'),
-              ),
-          ],
-        ),
-        bottomNavigationBar: workspace
-            ? SafeArea(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Semantics(
-                        liveRegion: true,
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Text(
-                            paused
-                                ? status
-                                : streaming
-                                ? (interim.isNotEmpty
-                                      ? 'Private · $interim'
-                                      : streamLabel)
-                                : recording
-                                ? 'Recording · Finish to translate'
-                                : busy
-                                ? status
-                                : status.isNotEmpty &&
-                                      !status.startsWith('Preview ready') &&
-                                      status != 'Connected'
-                                ? status
-                                : sample
-                                ? (live
-                                      ? 'Sample · One IRIS request per confirmation'
-                                      : 'Sample · Scripted text · No IRIS credits')
-                                : !live
-                                ? 'Simulation only · Camera signing is off'
-                                : handsFree
-                                ? 'Tap Start live once for automatic detection'
-                                : !preview
-                                ? 'Open your camera to sign'
-                                : !cameraReady
-                                ? 'Starting camera…'
-                                : 'Preview only · Tap Start signing to translate',
-                            textAlign: TextAlign.center,
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleSmall,
-                          ),
-                        ),
-                      ),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: FilledButton.icon(
-                              onPressed: streaming || waitingCamera
-                                  ? () => setState(() {
-                                      endStream();
-                                      auto = false;
-                                      guard(
-                                        () => native.invokeMethod<void>(
-                                          'cancelSpeech',
-                                        ),
-                                      );
-                                      status = 'Translation off';
-                                    })
-                                  : recording
-                                  ? () => guard(
-                                      () => native.invokeMethod<void>('stop'),
-                                    )
-                                  : busy || paused
-                                  ? null
-                                  : () => guard(recognize),
-                              icon: Icon(
-                                recording
-                                    ? Icons.stop
-                                    : Icons.sign_language_outlined,
-                              ),
-                              label: Text(
-                                streaming || waitingCamera
-                                    ? 'Stop live'
-                                    : sample && live
-                                    ? 'Translate sample'
-                                    : live && handsFree
-                                    ? 'Start live'
-                                    : recording
-                                    ? 'Finish'
-                                    : live
-                                    ? (!preview
-                                          ? 'Open camera'
-                                          : !cameraReady
-                                          ? 'Starting camera…'
-                                          : 'Start signing')
-                                    : 'Mock sign',
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          OutlinedButton.icon(
-                            onPressed: paused
-                                ? () {
-                                    setState(() {
-                                      paused = false;
-                                      status = 'Ready';
-                                    });
-                                    if (teams) teamsClock.start();
-                                    if (resumeStream) guard(startStream);
-                                  }
-                                : pause,
-                            icon: Icon(paused ? Icons.play_arrow : Icons.pause),
-                            label: Text(paused ? 'Resume' : 'Pause'),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              )
-            : null,
-        body: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 620),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (!workspace) ...[
-                      Icon(
-                        Icons.sign_language_outlined,
-                        size: 58,
-                        color: colors.primary,
-                        semanticLabel: 'Signing hands',
-                      ),
-                      const SizedBox(height: 18),
-                      Text(
-                        'Join a conversation',
-                        style: theme.textTheme.headlineMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'Review each phrase before sharing it with your Zoom meeting.',
-                      ),
-                      OutlinedButton.icon(
-                        icon: const Icon(Icons.groups_outlined),
-                        label: const Text('Microsoft Teams'),
-                        onPressed: () => guard(teamsOptions),
-                      ),
-                      TextButton.icon(
-                        onPressed: chooseServer,
-                        icon: const Icon(Icons.dns_outlined),
-                        label: Text(
-                          serverUrl == cloudServer
-                              ? (accessCode.isEmpty
-                                    ? 'Cloud · Pairing needed'
-                                    : 'SignIt Cloud · Paired')
-                              : serverUrl == localServer
-                              ? 'Server · USB'
-                              : 'Server · ${Uri.parse(serverUrl).host}',
-                        ),
-                      ),
-                      if (hasLast) ...[
-                        const SizedBox(height: 16),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: FilledButton.tonalIcon(
-                                onPressed: () => guard(rejoin),
-                                icon: const Icon(Icons.history),
-                                label: const Text('Rejoin last meeting'),
-                              ),
-                            ),
-                            IconButton(
-                              tooltip: 'Forget last meeting',
-                              onPressed: () => guard(forget),
-                              icon: const Icon(Icons.delete_outline),
-                            ),
-                          ],
-                        ),
-                      ],
-                      if (Platform.isAndroid)
-                        Wrap(
-                          spacing: 8,
-                          children: [
-                            if (hasLast)
-                              TextButton.icon(
-                                onPressed: transferring
-                                    ? null
-                                    : () => guard(() => transfer(true)),
-                                icon: const Icon(Icons.save_alt),
-                                label: const Text('Back up meeting'),
-                              ),
-                            TextButton.icon(
-                              onPressed: transferring
-                                  ? null
-                                  : () => guard(() => transfer(false)),
-                              icon: const Icon(Icons.restore),
-                              label: const Text('Restore meeting'),
-                            ),
-                          ],
-                        ),
-                      if (transferring) const LinearProgressIndicator(),
-                      const SizedBox(height: 24),
-                      TextField(
-                        controller: meeting,
-                        autocorrect: false,
-                        enableSuggestions: false,
-                        decoration: const InputDecoration(
-                          labelText: 'Zoom link or meeting ID',
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      TextField(
-                        controller: name,
-                        decoration: const InputDecoration(
-                          labelText: 'Your display name',
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      TextField(
-                        controller: pass,
-                        obscureText: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Passcode, if required',
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      const Text(
-                        'Enter the passcode separately for protected links. SignIt saves your last meeting ID, name and passcode encrypted on this phone. Use Forget to remove them.',
-                      ),
-                      ListTile(
-                        title: Text(
-                          sample ? 'Mock sign video' : 'Camera input',
-                        ),
-                        subtitle: Text(
-                          live
-                              ? 'Live IRIS 5 · uses credits'
-                              : 'Mock transcription · no IRIS credits',
-                        ),
-                        trailing: const Icon(Icons.tune),
-                        onTap: chooseInputs,
-                      ),
-                      if (live && !sample)
-                        SwitchListTile(
-                          value: handsFree,
-                          onChanged: (v) => setState(() => handsFree = v),
-                          title: const Text('Hands-free translation'),
-                          subtitle: Text(
-                            handsFree
-                                ? 'Automatic start and stop · Pause anytime'
-                                : 'Manual clips · Finish each turn',
-                          ),
-                        ),
-                      if (!live)
-                        CheckboxListTile(
-                          value: fail,
-                          onChanged: (v) => setState(() => fail = v!),
-                          title: const Text('Simulate recognition error'),
-                        ),
-                      FilledButton(
-                        onPressed: () => open(false),
-                        child: const Text('Preview meeting'),
-                      ),
-                      TextButton(
-                        onPressed: () => open(true),
-                        child: const Text('Practice without joining'),
-                      ),
-                      const Text(
-                        'Automated translations can be wrong. Use a qualified interpreter for high-stakes conversations.',
-                      ),
-                    ] else ...[
-                      Text(
-                        practice
-                            ? (teams
-                                  ? 'Teams demo · Offline lobby'
-                                  : 'Private practice')
-                            : connected
-                            ? 'Zoom connected'
-                            : state['waitingRoom'] == true
-                            ? 'Waiting for the host to admit you'
-                            : state['waitingHost'] == true
-                            ? 'Waiting for the host to start'
-                            : state['reconnecting'] == true
-                            ? 'Reconnecting…'
-                            : pending
-                            ? 'Connecting…'
-                            : 'Meeting preview',
-                        style: theme.textTheme.headlineSmall,
-                      ),
-                      Text(
-                        live
-                            ? sample
-                                  ? 'IRIS 5 · Sample upload'
-                                  : (handsFree
-                                        ? 'IRIS 5 · Hands-free'
-                                        : 'IRIS 5 · turn-by-turn clips')
-                            : 'MOCK · simulated translation',
-                        style: TextStyle(
-                          color: colors.primary,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      if (connected) ...[
-                        const SizedBox(height: 12),
-                        Text(
-                          'Other participants · ${state["others"] ?? 0}',
-                          style: theme.textTheme.titleMedium,
-                        ),
-                        FilledButton.icon(
-                          onPressed: () => guard(toggleShare),
-                          icon: Icon(
-                            sharing ? Icons.videocam_off : Icons.videocam,
-                          ),
-                          label: Text(
-                            pendingShare
-                                ? 'Cancel camera start'
-                                : sharing || state['cameraRequested'] == true
-                                ? 'Stop sharing video'
-                                : 'Share my camera',
-                          ),
-                        ),
-                        Text(
-                          state['video'] != true
-                              ? 'Zoom external camera unavailable'
-                              : sharing
-                              ? (state['sendingVideo'] == true
-                                    ? 'Camera frames sent to Zoom'
-                                    : 'Zoom camera on · waiting for frames')
-                              : state['cameraRequested'] == true
-                              ? 'Video not active · check host permissions'
-                              : 'Your Zoom camera is off',
-                        ),
-                        if ((state['cameras'] as List?)?.isNotEmpty == true)
-                          MeetingGallery(cameras: state['cameras'] as List)
-                        else
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 16),
-                            child: Text(
-                              (state['others'] ?? 0) == 0
-                                  ? 'Waiting for others to join'
-                                  : 'Other cameras are off',
-                            ),
-                          ),
-                        Wrap(
-                          spacing: 8,
-                          children: [
-                            OutlinedButton.icon(
-                              onPressed: () => guard(toggleListening),
-                              icon: Icon(
-                                state['listening'] == true
-                                    ? Icons.volume_up
-                                    : Icons.volume_off,
-                              ),
-                              label: Text(
-                                state['listening'] == true
-                                    ? 'Mute incoming audio'
-                                    : state['voip'] == true
-                                    ? 'Resume listening'
-                                    : 'Join audio',
-                              ),
-                            ),
-                            if (state['switchOutput'] == true)
-                              FilterChip(
-                                label: const Text('Speaker'),
-                                selected: state['speaker'] == true,
-                                onSelected: (v) => guard(() async {
-                                  await native.invokeMethod('speaker', v);
-                                  await refresh();
-                                }),
-                              ),
-                          ],
-                        ),
-                        IncomingChat(
-                          messages: state['messages'] as List? ?? const [],
-                          failed: state['chatReadError'] == true,
-                        ),
-                      ],
-                      const SizedBox(height: 12),
-                      if (sample) ...[
-                        SizedBox(
-                          height: large ? 300 : 195,
-                          child: TickerMode(
-                            enabled: !paused,
-                            child: Image.asset(
-                              'assets/hello.gif',
-                              fit: BoxFit.contain,
-                              semanticLabel: 'Mock video of Hello in ASL',
-                            ),
-                          ),
-                        ),
-                        const Text(
-                          'Sample only · Hello1 by E5SUON · CC BY-SA 3.0 · Silent conversion · Wikimedia Commons',
-                        ),
-                      ],
-                      if (preview || (!sample && !connected))
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(24),
-                          child: ColoredBox(
-                            color: colors.surfaceContainerHighest,
-                            child: AspectRatio(
-                              aspectRatio: large
-                                  ? 0.83
-                                  : connected
-                                  ? 2.45
-                                  : 1.55,
-                              child: preview
-                                  ? const AndroidView(viewType: 'signit/camera')
-                                  : const Column(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        Icon(
-                                          Icons.videocam_off_outlined,
-                                          size: 42,
-                                        ),
-                                        Text('Camera off'),
-                                      ],
-                                    ),
-                            ),
-                          ),
-                        ),
-                      Wrap(
-                        spacing: 6,
-                        children: [
-                          if (!sample || preview)
-                            TextButton.icon(
-                              onPressed: busy ? null : () => guard(camera),
-                              icon: const Icon(Icons.videocam_outlined),
-                              label: Text(
-                                preview ? 'Camera off' : 'Preview camera',
-                              ),
-                            ),
-                          IconButton(
-                            tooltip: 'Resize preview and text',
-                            onPressed: () => setState(() => large = !large),
-                            icon: Icon(
-                              large
-                                  ? Icons.close_fullscreen
-                                  : Icons.open_in_full,
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (!practice && !connected && !pending) ...[
-                        const Text(
-                          'Join with video and speech off. Zoom receives your name and anything you share. Participants may record or save it. Only join with consent.',
-                        ),
-                        FilledButton(
-                          onPressed: busy ? null : () => guard(join),
-                          child: const Text('Agree and join Zoom'),
-                        ),
-                      ],
-                      if (connected) ...[
-                        Wrap(
-                          spacing: 8,
-                          children: [
-                            OutlinedButton(
-                              onPressed: state['audio'] == true
-                                  ? () => guard(() => enableSpeech(!mic))
-                                  : null,
-                              child: Text(
-                                mic ? 'Mute speech' : 'Enable speech',
-                              ),
-                            ),
-                          ],
-                        ),
-                        Text(
-                          chat
-                              ? 'Chat audience · Everyone'
-                              : 'Chat to everyone unavailable',
-                        ),
-                        if (live)
-                          SwitchListTile(
-                            value: auto,
-                            onChanged: (v) => guard(() => setAutomatic(v)),
-                            title: const Text('Auto-speak final translations'),
-                            subtitle: const Text(
-                              'Everyone will hear new final phrases without review.',
-                            ),
-                          ),
-                      ],
-                      if (streaming && timing.isNotEmpty) Text(timing),
-                      if (streaming &&
-                          status.isNotEmpty &&
-                          !status.startsWith('Preview ready'))
-                        Text(status),
-                      if (interim.isNotEmpty)
-                        Text(
-                          'Private preview · $interim',
-                          style: theme.textTheme.titleLarge,
-                        ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        key: reviewKey,
-                        controller: draft,
-                        enabled: !busy && !paused,
-                        minLines: 2,
-                        maxLines: 5,
-                        maxLength: 500,
-                        style: TextStyle(fontSize: large ? 26 : 20),
-                        onChanged: (_) => setState(() {}),
-                        decoration: const InputDecoration(
-                          labelText: 'Type or edit your phrase',
-                          hintText: 'Your words appear here',
-                        ),
-                      ),
-                      if (!practice) actions,
-                      if (teams) ...[
-                        const Text(
-                          'Simulated Teams time and messages only. No delivery. Live IRIS still uses provider minutes.',
-                        ),
-                        OutlinedButton(
-                          onPressed: ready
-                              ? () => setState(() {
-                                  meterTeams();
-                                  wallet.add(messages: 1);
-                                  advance();
-                                  status = 'Simulated message · Nothing sent';
-                                })
-                              : null,
-                          child: const Text('Simulate Teams chat'),
-                        ),
-                      ],
-                      if (queue.isNotEmpty || draft.text.isNotEmpty)
-                        TextButton(
-                          onPressed: busy ? null : () => setState(advance),
-                          child: Text(
-                            queue.isEmpty
-                                ? 'Discard phrase'
-                                : 'Next phrase (${queue.length} waiting)',
-                          ),
-                        ),
-                      if (draft.text.isNotEmpty)
-                        TextButton.icon(
-                          onPressed: busy || paused
-                              ? null
-                              : () {
-                                  if (!sample && live && handsFree) {
-                                    setState(draft.clear);
-                                  }
-                                  guard(recognize);
-                                },
-                          icon: const Icon(Icons.refresh),
-                          label: const Text('Re-sign'),
-                        ),
-                    ],
-                    if (status.isNotEmpty && !workspace)
-                      Semantics(
-                        liveRegion: true,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          child: Text(
-                            status,
-                            style: theme.textTheme.titleMedium,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => PopScope(
+    canPop: !workspace,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) guard(leave);
+    },
+    child: connected
+        ? callPage(context)
+        : !workspace
+        ? homePage()
+        : practice
+        ? practicePage()
+        : previewPage(),
+  );
 }

@@ -76,9 +76,13 @@ extension _Streaming on _RelayState {
     final type = event['type'], id = event['id'] as String? ?? '';
     final text = (event['text'] as String? ?? '').trim();
     switch (type) {
+      case 'opened':
+        if (!streamClock.isRunning) streamLabel = 'Connected · Starting IRIS…';
       case 'waiting':
         streamClock.start();
-        streamLabel = 'Waiting for an IRIS slot…';
+        streamLabel = (int.tryParse(text) ?? 0) > 0
+            ? 'IRIS queue · Position $text'
+            : 'Waiting for IRIS admission…';
       case 'ready':
         streamClock.start();
         connectClock.stop();
@@ -123,6 +127,7 @@ extension _Streaming on _RelayState {
         if (text.isNotEmpty) {
           if (draft.text.isEmpty && !busy) {
             draft.text = text;
+            reviewFinal();
             if (auto && mic && connected) {
               await deliver(true, false, automatic: true);
             }
@@ -144,6 +149,10 @@ extension _Streaming on _RelayState {
   }
 
   Future<void> enableSpeech(bool on) async {
+    if (on && !speechOutput) {
+      message('Speech output is off in Debug.');
+      return;
+    }
     if (!on) {
       update(() => auto = false);
       await _RelayState.native.invokeMethod('mic', false);

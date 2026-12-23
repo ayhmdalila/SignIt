@@ -31,32 +31,79 @@ Future<Map<String, dynamic>> providerRequest(
       'This phone needs one-time SignIt pairing. No USB is needed after pairing.',
     );
   }
-  final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
+  final service = url == localServer ? 'USB server' : 'SignIt Cloud';
+  var sent = false;
+  int? status;
   try {
     final uri = Uri.parse('$url/$path');
     if (uri.scheme != 'https' && uri.host != '127.0.0.1') {
       throw const ServiceError('HTTPS required.');
     }
-    final req = await client.postUrl(uri);
+    Future<HttpClientRequest> connect() =>
+        client.postUrl(uri).timeout(const Duration(seconds: 15));
+    late HttpClientRequest req;
+    try {
+      req = await connect();
+    } on SocketException {
+      if (path == 'clip' || url == localServer) rethrow;
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      req = await connect();
+    }
     req.followRedirects = false;
     req.headers.set('X-SignIt', 'mobile');
     if (uri.scheme == 'https') {
       req.headers.set('Authorization', 'Bearer $accessCode');
     }
+    sent = true;
     req.add(body);
     final response = await req.close().timeout(const Duration(seconds: 80));
-    final json = jsonDecode(await utf8.decoder.bind(response).join());
+    status = response.statusCode;
+    final json = jsonDecode(
+      await utf8.decoder
+          .bind(response)
+          .join()
+          .timeout(const Duration(seconds: 15)),
+    );
+    if (json is! Map<String, dynamic>) throw const FormatException();
     if (response.statusCode != 200 || json[field] is! String) {
-      throw ServiceError(json['error'] ?? 'Request failed.');
+      throw ServiceError(
+        json['error'] is String
+            ? json['error']
+            : 'Unexpected response from $service (HTTP $status).',
+      );
     }
-    return json as Map<String, dynamic>;
+    return json;
   } on ServiceError {
     rethrow;
-  } catch (_) {
+  } on TlsException {
     throw ServiceError(
-      url == localServer
-          ? 'Local SignIt server unavailable. Connect the development phone or choose a hosted server.'
-          : 'Cannot reach the hosted SignIt server. Check your connection and server address.',
+      'Secure connection to $service failed. Check phone time or change networks.',
+    );
+  } on TimeoutException {
+    throw ServiceError(
+      sent
+          ? '$service took too long to reply.'
+          : 'Connection to $service timed out. Try another network.',
+    );
+  } on SocketException catch (e) {
+    if (url == localServer) {
+      throw const ServiceError('USB server offline. Select Use SignIt Cloud.');
+    }
+    if (sent) {
+      throw ServiceError('Connection to $service dropped during the request.');
+    }
+    if (e.message.toLowerCase().contains('host lookup')) {
+      throw ServiceError('DNS could not find $service. Try another network.');
+    }
+    throw ServiceError(
+      'Cannot connect to $service (network error ${e.osError?.errorCode ?? "unknown"}). Try switching networks.',
+    );
+  } on FormatException {
+    throw ServiceError('Unreadable response from $service (HTTP $status).');
+  } on HttpException {
+    throw ServiceError(
+      '$service closed the connection before the response completed.',
     );
   } finally {
     client.close(force: true);
@@ -70,15 +117,26 @@ abstract interface class Recognizer {
 }
 
 class Mock implements Recognizer {
-  final bool fail, sample;
-  const Mock({this.fail = false, this.sample = false});
+  final bool fail, sample, extended;
+  const Mock({this.fail = false, this.sample = false, this.extended = false});
   @override
   Stream<Phrase> recognize(Uint8List? clip) async* {
-    yield (text: sample ? 'Hel…' : 'Tomorrow morning', finalResult: false);
+    yield (
+      text: extended
+          ? 'Hello! ASL stands for…'
+          : sample
+          ? 'Hel…'
+          : 'Tomorrow morning',
+      finalResult: false,
+    );
     await Future<void>.delayed(const Duration(milliseconds: 1100));
     if (fail) throw const ServiceError('Mock connection lost. Please retry.');
     yield (
-      text: sample ? 'Hello!' : 'Tomorrow afternoon works for me.',
+      text: extended
+          ? 'Hello! ASL stands for American Sign Language. You can fingerspell the alphabet with one hand.'
+          : sample
+          ? 'Hello!'
+          : 'Tomorrow afternoon works for me.',
       finalResult: true,
     );
   }
