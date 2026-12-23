@@ -12,6 +12,16 @@ import io.flutter.plugin.platform.PlatformViewFactory
 class MainActivity : FlutterActivity() {
     private lateinit var meeting: Meeting
     private lateinit var iris: IrisSession
+    private val device by lazy { LastMeeting(this,"cloud-device") }
+    private fun deviceAccess():String {
+        val pending=java.io.File(filesDir,"signit-pair")
+        if(pending.exists()){
+            val key=pending.readText().trim()
+            if(key.matches(Regex("[a-f0-9]{64}")))device.save("cloud","",key)
+            pending.delete()
+        }
+        return if(device.exists()) device.read()["pass"].orEmpty() else ""
+    }
     private val last by lazy { LastMeeting(this) }
     private val backup by lazy { MeetingBackup(this,last) }
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
@@ -59,6 +69,7 @@ class MainActivity : FlutterActivity() {
                         backup.pick(call.method == "backup",arg("phrase"),result)
                         return@setMethodCallHandler
                     }
+                    "deviceAccess" -> return@setMethodCallHandler result.success(deviceAccess())
                     "hasLast" -> return@setMethodCallHandler result.success(last.exists())
                     "last" -> return@setMethodCallHandler result.success(last.read())
                     "forget" -> last.forget()

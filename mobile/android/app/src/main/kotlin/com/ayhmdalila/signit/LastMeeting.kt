@@ -12,9 +12,9 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-class LastMeeting(context: Context) {
-    private val file = AtomicFile(File(context.noBackupFilesDir, "last-meeting"))
-    private val alias = "signit.last-meeting"
+class LastMeeting(context: Context, slot:String="last-meeting") {
+    private val file = AtomicFile(File(context.noBackupFilesDir, slot))
+    private val alias = "signit.$slot"
     private val store by lazy { KeyStore.getInstance("AndroidKeyStore").apply { load(null) } }
     private fun key(): SecretKey = store.getKey(alias, null) as? SecretKey ?:
         KeyGenerator.getInstance("AES", "AndroidKeyStore").apply {

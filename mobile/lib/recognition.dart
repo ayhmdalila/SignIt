@@ -3,10 +3,12 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+const cloudServer =
+    'https://iwdzobnaptwioangmofi.supabase.co/functions/v1/signit';
 const localServer = 'http://127.0.0.1:8787';
 String serverUrl = const String.fromEnvironment(
   'BACKEND_URL',
-  defaultValue: localServer,
+  defaultValue: cloudServer,
 );
 String accessCode = '';
 
@@ -24,6 +26,11 @@ Future<Map<String, dynamic>> providerRequest(
   String field,
 ) async {
   final url = serverUrl;
+  if (url == cloudServer && accessCode.isEmpty) {
+    throw const ServiceError(
+      'This phone needs one-time SignIt pairing. No USB is needed after pairing.',
+    );
+  }
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
   try {
     final uri = Uri.parse('$url/$path');

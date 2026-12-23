@@ -142,7 +142,9 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
   }
 
   Future<void> chooseServer() async {
-    var address = serverUrl == localServer ? '' : serverUrl;
+    var address = serverUrl == localServer || serverUrl == cloudServer
+        ? ''
+        : serverUrl;
     var code = '';
     final selected = await showDialog<bool>(
       context: context,
@@ -175,6 +177,18 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
           ),
         ),
         actions: [
+          TextButton(
+            onPressed: () async {
+              final key = await native.invokeMethod<String>('deviceAccess');
+              if (!ctx.mounted) return;
+              setState(() {
+                serverUrl = cloudServer;
+                accessCode = key ?? '';
+              });
+              Navigator.pop(ctx);
+            },
+            child: const Text('Use SignIt Cloud'),
+          ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
             child: const Text('Use USB'),
@@ -386,7 +400,17 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
       final found = await native.invokeMethod<bool>("hasLast");
       if (mounted && found == true) setState(() => hasLast = true);
     });
-    if (Platform.isAndroid) guard(wallet.load);
+    if (Platform.isAndroid) {
+      guard(wallet.load);
+      if (serverUrl == cloudServer) {
+        guard(() async {
+          final key = await native.invokeMethod<String>('deviceAccess');
+          if (mounted && serverUrl == cloudServer) {
+            setState(() => accessCode = key ?? '');
+          }
+        });
+      }
+    }
     native.setMethodCallHandler((call) async {
       if (call.method == 'iris') {
         await guard(() => irisEvent(call.arguments as Map));
@@ -1014,7 +1038,11 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
                         onPressed: chooseServer,
                         icon: const Icon(Icons.dns_outlined),
                         label: Text(
-                          serverUrl == localServer
+                          serverUrl == cloudServer
+                              ? (accessCode.isEmpty
+                                    ? 'Cloud · Pairing needed'
+                                    : 'SignIt Cloud · Paired')
+                              : serverUrl == localServer
                               ? 'Server · USB'
                               : 'Server · ${Uri.parse(serverUrl).host}',
                         ),
