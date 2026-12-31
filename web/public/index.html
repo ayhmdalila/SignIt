@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <title>SignIt</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/preferences.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/" aria-label="SignIt home"><span class="mark">S</span> SignIt</a>
+    <nav aria-label="Application"><button id="debug-options" class="quiet" hidden>Debug inputs</button><button id="usage" class="quiet">Usage</button><button id="settings" class="quiet">Settings</button></nav>
+  </header>
+  <main>
+    <p id="network-status" class="debug-banner" role="status" hidden>Device reports offline. Live services may be unavailable.</p>
+    <section id="home">
+      <div class="intro"><p class="eyebrow">ACCESSIBLE CONVERSATIONS</p><h1>Sign, connect, converse.</h1><p>Join a Zoom meeting and turn your ASL into speech or chat, with a chance to review every phrase.</p></div>
+      <div class="home-grid">
+        <form id="join-form" class="card">
+          <h2>Join a Zoom meeting</h2>
+          <p class="hint">Zoom may require account authorization for meetings outside the SDK developer’s account.</p>
+          <label for="meeting">Meeting link or ID</label>
+          <input id="meeting" required maxlength="2048" placeholder="https://zoom.us/j/…" autocomplete="off">
+          <label for="name">Your name <span class="muted">optional</span></label>
+          <input id="name" maxlength="60" placeholder="Guest" autocomplete="off">
+          <details id="passcode-details"><summary>Meeting passcode</summary><label for="password">Passcode <span class="muted">if required</span></label><input id="password" type="password" maxlength="256" autocomplete="off">
+<p class="hint">SignIt sends the link password to Zoom. If Zoom rejects it, enter the plain passcode from the invitation.</p></details>
+          <label class="check"><input id="remember" type="checkbox"> Remember this meeting on this browser</label>
+          <div class="actions"><button id="join" type="submit">Join meeting</button><button id="rejoin" class="quiet" type="button" hidden>Rejoin last meeting</button></div>
+          <details><summary>Meeting history and backup</summary>
+            <p class="hint">A browser reset removes local history. Export an encrypted backup to restore it later.</p>
+            <label for="backup-password">Backup password</label><input id="backup-password" type="password" minlength="12" autocomplete="off">
+            <div class="actions"><button id="export" class="quiet" type="button">Export backup</button><button id="import" class="quiet" type="button">Restore backup</button><button id="forget" class="quiet" type="button">Forget meeting</button></div>
+            <input id="backup-file" type="file" accept=".json,application/json" hidden>
+          </details>
+        </form>
+        <section class="card">
+          <h2>Practice and tools</h2>
+          <p>Use your camera for live translation without joining a meeting. Nothing is sent to a meeting from practice.</p>
+          <button id="practice" class="quiet">Open translation</button>
+          <hr>
+          <h3>Microsoft Teams</h3>
+          <p>Open Teams separately. SignIt cannot send speech or video into the Teams app from this browser.</p>
+          <a class="button quiet" href="https://teams.microsoft.com/" target="_blank" rel="noopener noreferrer" id="teams">Open Teams ↗</a>
+          <button id="team-timer" class="quiet">Start Teams usage timer</button>
+          <button id="team-message" class="quiet">Log Teams message</button>
+          <p class="hint">The timer is a manual estimate. SignIt cannot observe your Teams session.</p>
+        </section>
+      </div>
+    </section>
+    <section id="session" hidden>
+      <div class="session-head"><div><p class="eyebrow" id="session-label">WORKSPACE</p><h1 id="session-title">Live translation</h1></div><div class="actions"><button id="simple-view" class="quiet" aria-pressed="false">Simplified view</button><button id="leave" class="quiet">Leave</button></div></div>
+      <div class="workspace">
+        <section id="meeting-card" class="card meeting-card" hidden>
+          <div class="card-head"><h2>Meeting</h2><span id="zoom-status" class="badge" role="status">Connecting</span></div>
+          <div id="zoom-root"></div>
+          <form id="join-retry" hidden>
+            <label for="retry-password">Meeting passcode <span class="muted">if required</span></label>
+            <input id="retry-password" type="password" maxlength="256" autocomplete="off">
+            <div class="actions"><button type="submit">Retry joining</button></div>
+          </form>
+          <p class="hint">Zoom manages participant video and audio. Use its controls for your camera, microphone, gallery and chat.</p>
+          <div class="actions"><span id="self-media-status" class="badge" role="status">Zoom media unavailable</span>
+            <button id="self-mute" class="quiet" type="button" disabled>Mute Zoom mic</button></div>
+          <div id="meeting-extras">
+          <div id="zoom-view-controls" hidden>
+            <p class="label">Zoom video view</p>
+            <div class="actions"><button id="show-gallery" class="quiet" type="button">Gallery view</button>
+              <button id="show-speaker" class="quiet" type="button">Speaker view</button></div>
+            <p id="view-status" class="hint" role="status"></p>
+          </div>
+          <p id="mobile-gallery-hint" class="hint" hidden>Use Zoom’s View menu to switch between gallery and speaker views. Zoom controls video paging on mobile.</p>
+          <details id="participants-details"><summary>Participant cameras</summary>
+            <p class="hint">Show a page in Zoom, then swipe or use the arrows to change it. Pin people to keep them on each page. Zoom controls video rendering and may limit multiple pins.</p>
+            <div id="participant-list" class="participant-list"></div>
+            <div class="actions"><button id="participants-show" class="quiet" type="button">Show page in Zoom</button>
+              <button id="participants-prev" class="quiet" type="button">Previous</button>
+              <span id="participants-page" role="status">No cameras</span>
+              <button id="participants-next" class="quiet" type="button">Next</button></div>
+            <p id="participants-status" class="hint" role="status"></p>
+          </details>
+          <label class="check"><input id="captions-enabled" type="checkbox"> Show captions supplied by Zoom</label>
+          <p class="hint">Ask participants for consent. Captions appear only when the host and Zoom settings allow them.</p>
+          <div id="captions" class="text-box" role="status" hidden></div>
+          <details><summary>Meeting messages</summary><div id="messages" class="messages" aria-live="polite"></div></details>
+          </div>
+        </section>
+        <section class="card camera-card">
+          <div class="card-head"><h2>Signing camera</h2><span id="status" class="badge" role="status">Off</span></div>
+          <div class="view"><video id="video" autoplay muted playsinline hidden></video><p id="placeholder">Camera is off</p></div>
+          <p id="feed-status" class="hint" role="status" hidden></p>
+          <p class="hint">Keep your face and hands in frame. Preview is mirrored.</p>
+          <p id="debug-banner" class="debug-banner" role="status" hidden></p>
+          <div class="actions"><button id="rotate-left" class="quiet">Rotate left</button><button id="rotate-right" class="quiet">Rotate right</button></div>
+          <label class="check"><input id="consent" type="checkbox"> Send live camera video to Sign-Speak while translation is on.</label>
+          <div class="actions"><button id="start">Start translation</button><button id="pause" class="quiet" disabled>Pause</button></div>
+          <button id="simple-live" aria-pressed="false">Start live signing</button>
+          <details id="clip-fallback"><summary>Short clip fallback</summary>
+            <p class="hint">Use this when realtime IRIS is unavailable. Record up to 10 seconds, review the clip locally, then choose whether to send it. This mode does not detect signing automatically.</p>
+            <label class="check"><input id="clip-consent" type="checkbox"> I agree to send the recorded clip to Sign-Speak for translation.</label>
+            <div class="actions"><button id="clip-record" class="quiet">Record clip</button><button id="clip-finish" class="quiet" disabled>Stop recording</button>
+              <button id="clip-translate" class="quiet" disabled>Translate clip</button><button id="clip-cancel" class="quiet" disabled>Discard clip</button></div>
+            <p class="hint">Translation uses provider credits. Sign-Speak may retain submitted media and results. Discarding after upload may not cancel provider processing.</p>
+          </details>
+        </section>
+        <section class="card translation">
+          <div class="card-head"><h2>Translation</h2><span class="badge">Live IRIS</span></div>
+          <p id="activity-status" class="hint" role="status">Translation is off</p>
+          <p id="latency-status" class="hint" hidden></p>
+          <p class="label">While signing</p><div id="interim" class="text-box" aria-live="off" hidden>Translation is off.</div>
+          <label for="final">Review final phrase</label><textarea id="final" rows="4" maxlength="2000" placeholder="Sign, edit or type a phrase here."></textarea>
+          <div id="recipient-field" hidden>
+            <label for="recipient">Chat audience</label>
+            <select id="recipient"><option value="0">Everyone</option></select>
+          </div>
+          <div class="actions"><button id="speak" disabled>Speak</button><button id="send" class="quiet" disabled>Send to chat</button><button id="both" class="quiet" disabled>Both</button></div>
+          <div class="actions"><button id="resign" class="quiet">Re-sign</button><button id="type" class="quiet">Type</button><button id="next" class="quiet" disabled>Next phrase</button><button id="copy" class="quiet" disabled>Copy</button></div>
+          <p id="audience" class="hint">Chat sends to Everyone in the meeting. Host permissions apply.</p>
+          <label class="check"><input id="auto" type="checkbox" disabled> <span id="auto-speak-text">Automatically speak final phrases</span></label>
+          <label class="check" id="auto-send-label"><input id="auto-send" type="checkbox" disabled> <span id="auto-send-text">Automatically send final phrases</span></label>
+          <p class="hint">Meeting speech requires an audio output below. Automatic speech stays off until you opt in.</p>
+          <details id="audio-help"><summary>Meeting speech setup</summary>
+            <p>Speech is generated on this page. In supported desktop browsers, use Zoom Share and select this SignIt tab with audio. Zoom cannot receive this tab’s audio on every browser.</p>
+            <button id="speaker" class="quiet">Set up speech</button>
+          </details>
+          <p id="notice" role="status" aria-live="polite"></p>
+        </section>
+      </div>
+    </section>
+    <aside class="privacy"><strong>Privacy and limits</strong><p>SignIt does not save video or transcripts by default. Sign-Speak receives video while translation is active. Zoom and participants may save meeting content. Use a qualified interpreter for high-stakes conversations.</p></aside>
+    <footer class="privacy hint">Practice video by <a href="https://commons.wikimedia.org/wiki/File:Hello1.ogv" target="_blank" rel="noopener noreferrer">E5SUON</a> and <a href="https://commons.wikimedia.org/wiki/File:American_Sign_Language_demo_-_Travis_Dougherty.ogv" target="_blank" rel="noopener noreferrer">Fuzheado</a>. Silent adaptations under <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 3.0</a>.</footer>
+    <p id="global-notice" role="status" aria-live="polite"></p>
+  </main>
+  <dialog id="speech-setup" class="prefs-dialog" aria-labelledby="speech-title">
+    <h2 id="speech-title">Set up speech</h2>
+    <p>The English voice runs on this device. The first setup downloads a voice model.</p>
+    <button id="speech-enable">Enable voice</button>
+    <p id="speech-status" role="status">Voice is off.</p>
+    <p id="share-help">For meeting audio, use Zoom Share and select this SignIt tab with audio. Zoom will also see the entire page, including previews and messages. Stop sharing before viewing private content. This requires a supported desktop browser and Zoom sharing permission.</p>
+    <label class="check"><input id="shared" type="checkbox"> I shared this SignIt tab with audio in Zoom.</label>
+    <label class="check"><input id="device-speech" type="checkbox" disabled> Play speech on this device only</label>
+    <p id="device-speech-hint" class="hint">Device playback may be audible nearby and may not reach Zoom.</p>
+    <button id="speech-close" class="quiet">Done</button>
+  </dialog>
+  <dialog id="join-preview" class="prefs-dialog" aria-labelledby="preview-title">
+    <h2 id="preview-title" tabindex="-1">Before you join</h2>
+    <p id="preview-meeting" class="hint"></p>
+    <div class="view preview-view"><video id="preview-video" autoplay muted playsinline hidden></video><p id="preview-placeholder">Private camera preview is off.</p></div>
+    <div class="actions"><button id="preview-camera" class="quiet" type="button">Preview camera</button></div>
+    <p id="preview-status" class="hint" role="status">Preview stays on this device. You can join without it.</p>
+    <p>Zoom controls your meeting camera and microphone after joining. Sign-Speak receives video only if you separately start translation and consent.</p>
+    <label class="check"><input id="preview-consent" type="checkbox"> I understand Zoom may share meeting audio and video with participants.</label>
+    <div class="actions"><button id="preview-join" type="button" disabled>Join Zoom meeting</button><button id="preview-cancel" class="quiet" type="button">Cancel</button></div>
+  </dialog>
+  <dialog id="debug-dialog" class="prefs-dialog" aria-labelledby="debug-title">
+    <h2 id="debug-title">Debug inputs</h2>
+    <p>These options are for local testing. Live mode remains the default.</p>
+    <label class="check"><input id="mock-video" type="checkbox"> Use the ASL practice video</label>
+    <label for="mock-sample">Practice video</label><select id="mock-sample"><option value="alphabet">ASL alphabet · 45 s</option><option value="hello">Hello · 2 s</option></select>
+    <label class="check"><input id="mock-transcript" type="checkbox"> Use a simulated transcription</label>
+    <label class="check"><input id="mock-error" type="checkbox"> Simulate a recognition error</label>
+    <div class="actions"><button id="debug-apply">Apply</button><button id="debug-cancel" class="quiet">Cancel</button></div>
+  </dialog>
+</body>
+</html>

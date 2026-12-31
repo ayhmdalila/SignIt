@@ -1,0 +1,21 @@
+{
+  "name": "signit-browser-demo",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.25.0",
+  "scripts": {
+    "test": "node --test *.test.mjs",
+    "build": "node build.mjs",
+    "dev": "node build.mjs && wrangler dev",
+    "deploy": "node build.mjs && wrangler deploy"
+  },
+  "devDependencies": {
+    "@napi-rs/keyring": "1.3.0",
+    "esbuild": "0.28.2",
+    "wrangler": "^4.36.0"
+  },
+  "dependencies": {
+    "@zoom/meetingsdk": "6.10.5",
+    "phonon-tts": "0.10.2"
+  }
+}

@@ -1,0 +1,181 @@
+name: SignIt promotion
+on:
+  pull_request:
+    branches: [development, staging, main]
+  push:
+    branches: [development, staging, main]
+permissions:
+  contents: read
+concurrency:
+  group: signit-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  route:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Require promotion from the preceding trusted branch
+        if: github.event_name == 'pull_request'
+        env:
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          case "$GITHUB_BASE_REF" in
+            development) exit 0 ;;
+            staging) test "$SAME_REPO:$GITHUB_HEAD_REF" = true:development ;;
+            main) test "$SAME_REPO:$GITHUB_HEAD_REF" = true:staging ;;
+            *) exit 1 ;;
+          esac
+      - name: Verify the pushed promotion came from a merged PR
+        if: github.event_name == 'push' && (github.ref_name == 'staging' || github.ref_name == 'main')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$GITHUB_REF_NAME" in
+            staging) source=development ;;
+            main) source=staging ;;
+            *) exit 1 ;;
+          esac
+          for attempt in 1 2 3 4 5; do
+            if gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls?per_page=100" |
+              jq -e --arg repo "$GITHUB_REPOSITORY" --arg sha "$GITHUB_SHA" \
+                --arg base "$GITHUB_REF_NAME" --arg source "$source" \
+                'any(.[]; .merged_at != null and .merge_commit_sha == $sha and .base.ref == $base and .head.ref == $source and .head.repo.full_name == $repo and .base.repo.full_name == $repo)' > /dev/null; then
+              exit 0
+            fi
+            sleep 3
+          done
+          echo 'Promotion skipped. The pushed commit must be the merge of the preceding branch PR.'
+          exit 1
+  android:
+    needs: route
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      IRIS_MODE: mock
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test ../backend/server.test.mjs ../backend/zoom-gateway.test.mjs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.0'
+      - run: flutter pub get --enforce-lockfile
+      - run: dart format --output=none --set-exit-if-changed lib test
+      - run: flutter analyze --no-pub
+      - run: flutter test --no-pub --dart-define=IRIS_MODE=mock
+      - name: Build tester APK
+        run: |
+          mode=mock
+          if [ "${GITHUB_REF_NAME}" = staging ] || [ "${GITHUB_REF_NAME}" = main ]; then
+            mode=live
+          fi
+          flutter build apk --debug --target-platform android-arm64 --dart-define=IRIS_MODE="$mode"
+      - name: Release compilation check (unsigned)
+        if: github.ref == 'refs/heads/main' || github.base_ref == 'main'
+        run: flutter build apk --release --target-platform android-arm64
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: SignIt-${{ github.ref_name }}-${{ github.run_number }}-${{ github.sha }}-arm64-debug
+          path: mobile/build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+  web:
+    needs: route
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '11.25.0'
+          run_install: false
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm build
+      - name: Validate Worker bundle without deploying
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: pnpm exec wrangler deploy --dry-run --outdir .wrangler/dry-run
+      - name: Check browser flows and accessibility
+        run: node browser-smoke.mjs
+  web-deploy:
+    if: github.event_name == 'push'
+    needs: [android, web]
+    runs-on: ubuntu-latest
+    environment: ${{ github.ref_name == 'main' && 'production' || github.ref_name == 'staging' && 'staging' || 'development' }}
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '11.25.0'
+          run_install: false
+      - name: Check deployment configuration
+        id: config
+        env:
+          ENABLED: ${{ vars.SIGNIT_WEB_DEPLOY_ENABLED }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ "$ENABLED" = true ] && [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo 'enabled=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'enabled=false' >> "$GITHUB_OUTPUT"
+            echo 'Web deployment skipped. Configure the environment variable and Cloudflare secrets for this environment.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: steps.config.outputs.enabled == 'true'
+        run: pnpm install --frozen-lockfile
+      - if: steps.config.outputs.enabled == 'true'
+        run: pnpm build
+      - name: Deploy configured Worker
+        if: steps.config.outputs.enabled == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SIGNIT_ZOOM_GATEWAY_URL: ${{ vars.SIGNIT_ZOOM_GATEWAY_URL }}
+        run: |
+          case "$GITHUB_REF_NAME" in
+            development) name=signit-browser-dev ;;
+            staging) name=signit-browser-staging ;;
+            main) name=signit-browser-demo ;;
+            *) exit 1 ;;
+          esac
+          args=(--name "$name" --keep-vars)
+          if [ -n "$SIGNIT_ZOOM_GATEWAY_URL" ]; then
+            if [[ ! "$SIGNIT_ZOOM_GATEWAY_URL" =~ ^https://[a-z0-9]{20}\.supabase\.co/functions/v1/signit-web/zoom-web$ ]]; then
+              echo 'Invalid Zoom gateway URL.'; exit 1
+            fi
+            args+=(--var 'ZOOM_ENABLED:true' --var "SUPABASE_ZOOM_GATEWAY_URL:$SIGNIT_ZOOM_GATEWAY_URL")
+          fi
+          pnpm exec wrangler deploy "${args[@]}"
+      - name: Mobile publishing status
+        run: echo 'Mobile store publishing remains disabled. Android artifacts are available from the Android job.' >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,5 @@
+SIGN_SPEAK_API_KEY=replace-locally
+LIVE_ENABLED=false
+ZOOM_CLIENT_ID=replace-locally
+ZOOM_CLIENT_SECRET=replace-locally
+ZOOM_ENABLED=false

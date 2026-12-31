@@ -1,0 +1,7 @@
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https://zoom.us https://*.zoom.us https://dmogdx0jrul3u.cloudfront.net; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-src 'self' blob: https://zoom.us https://*.zoom.us; connect-src 'self' https://zoom.us https://*.zoom.us wss://*.zoom.us https://zoom.com https://*.zoom.com wss://*.zoom.com https://zoom.com.cn https://*.zoom.com.cn wss://*.zoom.com.cn https://huggingface.co https://*.huggingface.co https://*.hf.co; media-src 'self' blob: https:; img-src 'self' data: blob: https:; font-src 'self' data: https:; frame-ancestors 'self'; base-uri 'self'; form-action 'self'
+  Permissions-Policy: camera=(self), microphone=(self), display-capture=(self), autoplay=(self), geolocation=()
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: credentialless
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
