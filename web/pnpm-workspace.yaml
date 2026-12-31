@@ -1,0 +1,4 @@
+allowBuilds:
+  '@zoom/meetingsdk': false
+  esbuild: true
+  workerd: true

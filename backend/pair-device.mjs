@@ -1,0 +1,10 @@
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { parseEnv } from 'node:util';
+const {DEVICE}=parseEnv(readFileSync(new URL('.env.device',import.meta.url),'utf8'));
+if(!/^[a-f0-9]{64}$/.test(DEVICE))throw Error('Missing device credential');
+const adb=process.argv[2]||'adb';
+const run=(command,input)=>spawnSync(adb,['-d','shell','run-as com.ayhmdalila.signit sh -c "'+command+'"'],{input,encoding:'utf8'});
+const result=run('mkdir -p files && umask 077 && cat > files/signit-pair',DEVICE);
+if(result.status!==0||run('cat files/signit-pair').stdout!==DEVICE)throw Error('Pairing requires one authorized USB phone with SignIt debug installed.');
+console.log('Pairing staged. Open SignIt Cloud to finish.');
