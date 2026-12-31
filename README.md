@@ -1,5 +1,7 @@
 # SignIt
 
+**Android tester APK (staging)** · [Download from GitHub Actions](https://github.com/ayhmdalila/SignIt/actions/runs/53019797074/artifacts/18352723085) · Artifact expires January 14, 2027.
+
 For the public web workspace, Zoom SDK and live IRIS setup, see [web/README.md](web/README.md). Browser and native platform limits and verification status are documented there.
 
 ## SDKs and endpoints
