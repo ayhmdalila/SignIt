@@ -156,17 +156,46 @@ class Iris implements Recognizer {
   }
 }
 
-String? meetingNumber(String input) {
+class ZoomMeeting {
+  const ZoomMeeting(this.id, {this.linkPasscode = ''});
+
+  final String id;
+  final String linkPasscode;
+
+  String passcodeWithOverride(String manual) =>
+      manual.isNotEmpty ? manual : linkPasscode;
+}
+
+ZoomMeeting? parseZoomMeeting(String input) {
   final text = input.trim();
   final uri = Uri.tryParse(text);
   if (uri != null &&
       uri.scheme == 'https' &&
+      !uri.authority.contains('@') &&
+      (!uri.hasPort || uri.port == 443) &&
       (uri.host == 'zoom.us' ||
           uri.host.endsWith('.zoom.us') ||
           uri.host == 'zoom.com' ||
           uri.host.endsWith('.zoom.com'))) {
-    return RegExp(r'^/j/(\d{9,11})/?$').firstMatch(uri.path)?.group(1);
+    final id = RegExp(r'^/(?:j|wc/join)/(\d{9,11})/?$')
+        .firstMatch(uri.path)
+        ?.group(1);
+    if (id == null) return null;
+    // Zoom's SDK accepts the pwd value from the invitation URL as-is.
+    // Keep percent escapes and '+' intact rather than form-decoding the token.
+    final passwords = uri.query
+        .split('&')
+        .where((pair) => pair.startsWith('pwd='))
+        .map((pair) => pair.substring(4))
+        .toList();
+    if (passwords.length > 1 ||
+        (passwords.isNotEmpty && passwords.single.length > 512)) {
+      return null;
+    }
+    return ZoomMeeting(id, linkPasscode: passwords.firstOrNull ?? '');
   }
-  final id = text.replaceAll(RegExp(r'[ -]'), '');
-  return RegExp(r'^\d{9,11}$').hasMatch(id) ? id : null;
+  final id = text.replaceAll(RegExp(r'[\s-]'), '');
+  return RegExp(r'^\d{9,11}$').hasMatch(id) ? ZoomMeeting(id) : null;
 }
+
+String? meetingNumber(String input) => parseZoomMeeting(input)?.id;

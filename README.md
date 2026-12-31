@@ -1,4 +1,14 @@
 # SignIt
+
+For the public web workspace, Zoom SDK and live IRIS setup, see [web/README.md](web/README.md). Browser and native platform limits and verification status are documented there.
+
+## SDKs and endpoints
+
+SignIt uses the **Zoom Meeting SDK** for existing meetings. Android uses the native SDK 7.2.5 through Kotlin and Flutter platform views. The browser uses the Zoom Meeting SDK for Web. Both request a participant signature from the SignIt backend. The mobile backend exposes `/zoom` and the web exposes `/api/zoom-signature` through the authenticated Zoom signing gateway. Zoom controls meeting admission, chat permissions, participant video and audio.
+
+**IRIS 5** is the sign-recognition engine. With consent, the app requests a short-lived session from the SignIt backend, then streams camera frames to Sign-Speak over WebRTC. The backend calls `POST /v1/realtime/client_secrets` with `iris.5.glance`, `iris.5.glimpse` interim results and automatic sign-activity detection. The client negotiates `POST /v1/realtime/calls` and receives interim and final events on `sign-speak-events`. Only final phrases can be spoken or sent. The optional clip fallback uses `POST /v1/sign/translations` and polls the resulting translation ID. Provider keys stay on the server. Live access requires provider entitlement and credits.
+
+Android exposes Zoom participant video via `MobileRTCVideoView` and sends synthesized device speech via `ZoomSDKAudioRawDataHelper.setExternalAudioSource`. The browser's meeting speech setup requires sharing the SignIt tab with audio in Zoom. Native video rendering and external audio still require a two-participant device test to verify actual delivery.
 An iPhone and Android app that turns American Sign Language (ASL) into live speech and chat messages in existing Zoom meetings, without asking anyone else to install it.
 
 ## Prototype status
@@ -7,7 +17,7 @@ The pitch above describes the target. Before the IRIS 5 build window the reposit
 
 Home opens directly to Zoom join, Rejoin and Practice. Join opens a private preview before consent. Use Settings for System, Light or Dark appearance, text size, camera orientation, backup, usage and Debug. Camera rotation moves in 90° steps, applies to Zoom, live IRIS and subsequent clips, and persists across launches. The front preview mirrors the outgoing orientation.
 
-In Settings, turn on Debug and open Debug controls for independent Mock video and Mock text switches, recognition mode, simulated errors, and Zoom video, speech and chat output switches. Turning off Debug restores build defaults. The default local build uses mocks. A live build uses the camera and IRIS only after user action and consent. Practice starts with local samples outside Debug. With mock video and live recognition, only an explicitly confirmed upload sends the selected MP4 to IRIS. Mock playback alone uses no credits. Zoom outputs remain real when enabled.
+In Settings, turn on Debug and open Debug controls for independent Mock video and Mock text switches, recognition mode, simulated errors, and Zoom video, speech and chat output switches. Turning off Debug restores build defaults. Debug and profile builds default to mock recognition. Release builds default to live IRIS. Override either with `--dart-define=IRIS_MODE=mock` or `--dart-define=IRIS_MODE=live`. A live build uses the camera and IRIS only after user action and consent. Practice starts with local samples outside Debug. With mock video and live recognition, only an explicitly confirmed upload sends the selected MP4 to IRIS. Mock playback alone uses no credits. Zoom outputs remain real when enabled.
 
 The [Hello1 ASL video by E5SUON](https://commons.wikimedia.org/wiki/File:Hello1.ogv) was converted to silent MP4 and looping GIF. Both media files remain under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). The 0BSD code license remains unchanged.
 
@@ -67,9 +77,9 @@ Camera preview starts on request. Zoom sharing, IRIS streaming and clip uploads 
 
 ## Promotion and deployment
 
-Open PRs from feature branches into development, then development into staging, then staging into main. Use merge commits for promotion. The workflow checks the source repository and branch for promotions, runs mock checks, builds a versioned ARM64 debug APK and checks unsigned release compilation for main. Run `git config --local core.hooksPath .githooks` on new clones without existing hooks for local direct-push protection. This is bypassable. The current private repository plan does not support GitHub rulesets. Require passing checks and review when available.
+Open PRs from feature branches into development, then development into staging, then staging into main. Use merge commits for promotion. The workflow checks the source repository and branch for promotions. On staging and main pushes it also requires the pushed SHA to match a merged PR from the preceding branch before running the build and deployment jobs. If GitHub has not indexed the merge yet, rerun the workflow. The workflow runs mock checks, builds a versioned ARM64 debug APK and checks unsigned release compilation for main. Run `git config --local core.hooksPath .githooks` on new clones without existing hooks for local direct-push protection. This is bypassable. The current private repository plan does not support GitHub rulesets. Require passing checks and review when available.
 
-Deployment is explicitly skipped. Before enabling it, choose free HTTPS hosting, implement authenticated judge sessions and rate limits, reserve API credit, provision separate development, staging and production environments and protect production approval. Keep credentials out of PR jobs. Configure Android tester signing separately. The debug artifact is for engineering tests only. Add macOS CI when runner access and signing are ready. No store publishing. Keep a free judge build, an approved meeting and backend accessible through January 5, 2027 ET. Include a permitted, captioned demo of at most three minutes and private technical verification.
+The web workflow deploys to separate Cloudflare Workers when the matching GitHub environment is configured. See [web deployment](web/README.md) for the enablement gate and provider secrets. Protect production approval and keep credentials out of PR jobs. Mobile store publishing remains disabled. Configure Android tester signing and macOS CI separately when ready. Keep a free judge build, an approved meeting and backend accessible through judging. Include a permitted, captioned demo of at most three minutes and private technical verification.
 
 The original 0BSD LICENSE is unchanged. Third-party SDKs retain their own licenses.
 

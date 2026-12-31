@@ -17,6 +17,9 @@ class Meeting(private val activity: Activity, val notify: (String) -> Unit) :
     val video = Video()
     private val audioSource by lazy { ZoomSDKAudioRawDataHelper() }
     private var audioReady = false
+    private var audioError = ""
+    private var audioAttempts = 0
+    private var lastAudioAttempt = 0L
     private var videoReady = false
     private var registered = false
     private var requestedNumber: Long? = null
@@ -101,12 +104,11 @@ class Meeting(private val activity: Activity, val notify: (String) -> Unit) :
             if (status == MeetingStatus.MEETING_STATUS_INMEETING) {
                 if (mediaStarted) return@post
                 mediaStarted = true
-                val mic = audioSource.setExternalAudioSource(speech)
-                audioReady = mic == MobileRTCRawDataError.MobileRTCRawData_Success
                 val cam = sdk.videoSourceHelper.setExternalVideoSource(video, ExternalSourceDataFormat.ExternalSourceDataFormat_I420_LIMITED)
                 videoReady = cam == SDKERR_SUCCESS
                 if (!audio.isAudioConnected) audio.connectAudioWithVoIP()
-                notify(listOfNotNull("Connected", if (!audioReady) "Audio: $mic" else null,
+                prepareAudio()
+                notify(listOfNotNull("Connected",
                     if (!videoReady) "Video: $cam" else null).joinToString(" · "))
             } else {
                 mediaStarted = false
@@ -128,6 +130,36 @@ class Meeting(private val activity: Activity, val notify: (String) -> Unit) :
         val user=service.getUserInfoById(id) ?: return@mapNotNull null
         if(user.videoStatus?.isSending==true) mapOf("id" to id,"name" to user.userName.orEmpty().ifBlank { "Participant" })
         else null
+    }
+
+    private fun participants() = others().mapNotNull { id ->
+        val user = service.getUserInfoById(id) ?: return@mapNotNull null
+        mapOf("id" to id, "name" to user.userName.orEmpty().ifBlank { "Participant" },
+            "video" to (user.videoStatus?.isSending == true))
+    }
+
+    // Register the virtual microphone only after Zoom has connected meeting audio.
+    // Retry transient initialization failures, without repeatedly replacing a working source.
+    fun prepareAudio() {
+        check(connected) { "Join Zoom first." }
+        if (audioReady) return
+        if (!audio.isAudioConnected) {
+            val code = audio.connectAudioWithVoIP()
+            if (code != SDKERR_SUCCESS) audioError = "Zoom audio connection failed ($code)."
+            return
+        }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastAudioAttempt < 1000 || audioAttempts >= 4) return
+        lastAudioAttempt = now
+        audioAttempts++
+        val code = audioSource.setExternalAudioSource(speech)
+        audioReady = code == MobileRTCRawDataError.MobileRTCRawData_Success
+        audioError = if (audioReady) "" else "Zoom external audio registration failed ($code)."
+    }
+
+    fun retryAudio() {
+        if (!audioReady) { audioAttempts = 0; lastAudioAttempt = 0 }
+        prepareAudio()
     }
 
     private fun messages(): List<Map<String,String>> {
@@ -169,12 +201,13 @@ class Meeting(private val activity: Activity, val notify: (String) -> Unit) :
                 "waitingHost" to (status == MeetingStatus.MEETING_STATUS_WAITINGFORHOST),
                 "reconnecting" to (status == MeetingStatus.MEETING_STATUS_RECONNECTING))
         }
+        if (!audioReady && mediaStarted) prepareAudio()
         val history=runCatching { messages() }.getOrNull()
         return mapOf("messages" to history.orEmpty(),"chatReadError" to (history==null),
             "listening" to (audio.isAudioConnected && !audio.isIncomingAudioStopped),
             "switchOutput" to (audio.isAudioConnected && audio.canSwitchAudioOutput()),
             "speaker" to (audio.isAudioConnected && audio.loudSpeakerStatus),
-            "connected" to true, "others" to others().size, "cameras" to cameras(), "chat" to publicChat(), "audio" to audioReady, "voip" to audio.isAudioConnected, "muted" to audio.isMyAudioMuted,
+            "connected" to true, "others" to others().size, "participants" to participants(), "cameras" to cameras(), "chat" to publicChat(), "audio" to audioReady, "audioError" to audioError, "voip" to audio.isAudioConnected, "muted" to audio.isMyAudioMuted,
             "mic" to (audioReady && !audio.isMyAudioMuted && speech.sending),
             "cameraRequested" to video.enabled, "sendingVideo" to video.sending,
             "camera" to (video.enabled && !service.inMeetingVideoController.isMyVideoMuted),
@@ -193,6 +226,7 @@ class Meeting(private val activity: Activity, val notify: (String) -> Unit) :
         speech.speak(text)
     }
     fun mic(on:Boolean) {
+        if (on && connected && !audioReady) retryAudio()
         check(connected && audioReady) { "External microphone unavailable." }
         if(!on) speech.cancel()
         if (on && !audio.isAudioConnected) {
@@ -212,9 +246,13 @@ class Meeting(private val activity: Activity, val notify: (String) -> Unit) :
         video.enabled = on
     }
     private fun detach() {
+        if (audioReady) runCatching { audioSource.setExternalAudioSource(null) }
         registered = false
         mediaStarted = false
         audioReady = false
+        audioError = ""
+        audioAttempts = 0
+        lastAudioAttempt = 0
         videoReady = false
         video.enabled = false
         speech.cancel()

@@ -172,6 +172,13 @@ extension _Streaming on _RelayState {
           mic) {
         return;
       }
+      if (state['audio'] != true) {
+        if (i == 0) await _RelayState.native.invokeMethod('retryAudio');
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        if (!mounted || session != sessionId) return;
+        await refresh();
+        continue;
+      }
       if (i == 0 ||
           (!requested && state['voip'] == true && state['muted'] == true)) {
         requested = state['voip'] == true;
@@ -183,7 +190,11 @@ extension _Streaming on _RelayState {
     }
     if (!mic) {
       message(
-        'Zoom has not enabled the external microphone. Check host mute permissions.',
+        state['audio'] != true
+            ? (state['audioError'] as String? ?? '').isNotEmpty
+                  ? state['audioError'] as String
+                  : 'Zoom external audio is not ready. Retry after joining audio.'
+            : 'Zoom has not enabled the external microphone. Check host mute permissions.',
       );
     }
   }
@@ -196,10 +207,6 @@ extension _Streaming on _RelayState {
     }
     if (paused) {
       message('Resume translation first.');
-      return;
-    }
-    if (state['audio'] != true) {
-      message('Zoom external audio is unavailable. Use chat.');
       return;
     }
     final turn = generation;

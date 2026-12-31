@@ -2,7 +2,7 @@ param([string]$Flutter = 'flutter',[string]$FFmpeg = 'ffmpeg')
 $ErrorActionPreference = 'Stop'
 Push-Location (Join-Path $PSScriptRoot 'mobile')
 try {
-    & node --test ../backend/server.test.mjs
+    & node --test ../backend/server.test.mjs ../backend/zoom-gateway.test.mjs
     if ($LASTEXITCODE) { throw 'Backend tests failed' }
     & $Flutter analyze --no-pub
     if ($LASTEXITCODE) { throw 'Flutter analysis failed' }

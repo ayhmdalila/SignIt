@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 class GalleryPages {
@@ -37,6 +39,7 @@ class _MeetingGalleryState extends State<MeetingGallery> {
   List<int> visible = [], sent = [];
   double drag = 0;
   bool failed = false;
+  String? videoError;
   bool? sentCompact;
 
   @override
@@ -109,12 +112,41 @@ class _MeetingGalleryState extends State<MeetingGallery> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              AndroidView(
+              PlatformViewLink(
                 viewType: 'signit/people',
-                onPlatformViewCreated: (id) {
-                  channel = MethodChannel('signit/gallery/$id');
-                  sent = [];
-                  sync();
+                surfaceFactory: (context, controller) => AndroidViewSurface(
+                  controller: controller as AndroidViewController,
+                  gestureRecognizers:
+                      const <Factory<OneSequenceGestureRecognizer>>{},
+                  hitTestBehavior: PlatformViewHitTestBehavior.transparent,
+                ),
+                onCreatePlatformView: (params) {
+                  final controller =
+                      PlatformViewsService.initExpensiveAndroidView(
+                        id: params.id,
+                        viewType: 'signit/people',
+                        layoutDirection: Directionality.of(context),
+                        onFocus: () => params.onFocusChanged(true),
+                      );
+                  controller.addOnPlatformViewCreatedListener(
+                    params.onPlatformViewCreated,
+                  );
+                  controller.addOnPlatformViewCreatedListener((id) {
+                    if (!mounted) return;
+                    channel = MethodChannel('signit/gallery/$id');
+                    channel!.setMethodCallHandler((call) async {
+                      if (call.method == 'videoError' && mounted) {
+                        setState(() {
+                          failed = true;
+                          videoError = call.arguments?.toString();
+                        });
+                      }
+                    });
+                    sent = [];
+                    sync();
+                  });
+                  controller.create();
+                  return controller;
                 },
               ),
               GestureDetector(
@@ -166,7 +198,11 @@ class _MeetingGalleryState extends State<MeetingGallery> {
               sent = [];
               sync();
             },
-            child: const Text('Retry gallery'),
+            child: Text(
+              videoError == null
+                  ? 'Retry gallery'
+                  : 'Video unavailable ($videoError) · Retry',
+            ),
           ),
         if (pages.count > 1 || pages.pins.length == 4 || !widget.compact)
           Row(

@@ -7,6 +7,7 @@ import io.flutter.plugin.platform.PlatformView
 import io.flutter.plugin.common.MethodChannel
 import us.zoom.sdk.MobileRTCVideoUnitRenderInfo
 import us.zoom.sdk.MobileRTCVideoView
+import us.zoom.sdk.ICustomizedVideoSink
 
 class People(context: Context, private val owner: LifecycleOwner, private val channel: MethodChannel) :
     PlatformView, DefaultLifecycleObserver {
@@ -15,7 +16,18 @@ class People(context: Context, private val owner: LifecycleOwner, private val ch
     private var selected = emptyList<Long>()
     private val attached = mutableSetOf<Long>()
     private var active = false
-    private val refresh = object : Runnable {
+    private var listening = false
+    private val listener: ICustomizedVideoSink = ICustomizedVideoSink { error, _, id ->
+        view.post {
+            if (active && id in selected) {
+                attached.remove(id)
+                channel.invokeMethod("videoError", error.toString())
+                view.removeCallbacks(refresh)
+                view.postDelayed(refresh, 2000)
+            }
+        }
+    }
+    private val refresh: Runnable = object : Runnable {
         override fun run() {
             view.removeCallbacks(this)
             if (!active) return
@@ -23,6 +35,10 @@ class People(context: Context, private val owner: LifecycleOwner, private val ch
             if (manager == null || view.width == 0) {
                 view.postDelayed(this, 150)
                 return
+            }
+            if (!listening) {
+                manager.addListener(listener)
+                listening = true
             }
             for (id in attached - selected) {
                 manager.removeAttendeeVideoUnit(id)
@@ -44,6 +60,10 @@ class People(context: Context, private val owner: LifecycleOwner, private val ch
         }
     }
     init {
+        view.addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: android.view.View) { if (active) view.post(refresh) }
+            override fun onViewDetachedFromWindow(v: android.view.View) { view.removeCallbacks(refresh) }
+        })
         channel.setMethodCallHandler { call,result ->
             if (call.method != "show") result.notImplemented()
             else {
@@ -64,6 +84,8 @@ class People(context: Context, private val owner: LifecycleOwner, private val ch
         active = false
         view.removeCallbacks(refresh)
         view.videoViewManager?.removeAllVideoUnits()
+        if (listening) view.videoViewManager?.removeListener(listener)
+        listening = false
         attached.clear()
         view.onPause()
     }

@@ -203,6 +203,8 @@ extension _Pages on _RelayState {
   );
   Widget previewPage() {
     final pending = state['joining'] == true;
+    final linkHasPasscode =
+        parseZoomMeeting(meeting.text)?.linkPasscode.isNotEmpty == true;
     final info = state['waitingRoom'] == true
         ? 'Waiting for the host to admit you'
         : state['waitingHost'] == true
@@ -221,15 +223,23 @@ extension _Pages on _RelayState {
             if (!pending) ...[
               TextField(
                 controller: name,
-                decoration: const InputDecoration(labelText: 'Your name'),
+                decoration: const InputDecoration(
+                  labelText: 'Your name (optional)',
+                  hintText: 'Guest',
+                ),
                 textInputAction: TextInputAction.next,
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: pass,
                 obscureText: true,
-                decoration: const InputDecoration(
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: InputDecoration(
                   labelText: 'Passcode, if required',
+                  helperText: linkHasPasscode
+                      ? 'The link includes a passcode. Enter one here to override it.'
+                      : null,
                 ),
               ),
               const SizedBox(height: 14),
@@ -254,15 +264,7 @@ extension _Pages on _RelayState {
               )
             else
               FilledButton(
-                onPressed: busy
-                    ? null
-                    : () {
-                        if (name.text.trim().isEmpty) {
-                          message('Enter your display name.');
-                          return;
-                        }
-                        guard(join);
-                      },
+                onPressed: busy ? null : () => guard(join),
                 child: Text(busy ? 'Connecting…' : 'Agree and join Zoom'),
               ),
           ],

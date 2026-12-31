@@ -233,7 +233,64 @@ void main() {
       '123456789',
     );
     expect(meetingNumber('123 456 7890'), '1234567890');
+    expect(
+      meetingNumber('https://zoom.us/wc/join/1234567890?pwd=token'),
+      '1234567890',
+    );
+    expect(meetingNumber('123\t456-7890'), '1234567890');
     expect(meetingNumber('https://notzoom.us/j/123456789'), isNull);
+  });
+  test('Zoom link passcodes are preserved and manual passcodes override', () {
+    final link = parseZoomMeeting(
+      'https://us02web.zoom.us/j/123456789?utm_source=invite&pwd=ab%2F+c%3D',
+    )!;
+    expect(link.id, '123456789');
+    expect(link.linkPasscode, 'ab%2F+c%3D');
+    expect(link.passcodeWithOverride(''), 'ab%2F+c%3D');
+    expect(link.passcodeWithOverride('123456'), '123456');
+    expect(parseZoomMeeting('123 456 7890')!.passcodeWithOverride(''), '');
+    expect(
+      parseZoomMeeting('123 456 7890')!.passcodeWithOverride('654321'),
+      '654321',
+    );
+    for (final input in [
+      'http://zoom.us/j/123456789?pwd=x',
+      'https://zoom.us.evil.example/j/123456789?pwd=x',
+      'https://zoom.us@evil.example/j/123456789?pwd=x',
+      'https://evil.example@zoom.us/j/123456789?pwd=x',
+      'https://zoom.us:8443/j/123456789?pwd=x',
+      'https://zoom.us/j/123456789?pwd=one&pwd=two',
+      'https://zoom.us/j/1234567890/extra?pwd=x',
+    ]) {
+      expect(parseZoomMeeting(input), isNull, reason: input);
+    }
+  });
+  testWidgets('A Zoom link opens preview with optional name and passcode', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(420, 1100));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(const SignIt());
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byType(TextField),
+      'https://zoom.us/j/123456789?pwd=token',
+    );
+    await tester.tap(find.text('Join'));
+    await tester.pumpAndSettle();
+    expect(find.text('Your name (optional)'), findsOneWidget);
+    expect(find.textContaining('The link includes a passcode'), findsOneWidget);
+    expect(find.text('Agree and join Zoom'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, '');
+    await tester.pump();
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Agree and join Zoom'),
+          )
+          .onPressed,
+      isNotNull,
+    );
   });
   test('Live recognition cannot generate mock output', () async {
     await expectLater(Iris().recognize(null), emitsError(isA<ServiceError>()));

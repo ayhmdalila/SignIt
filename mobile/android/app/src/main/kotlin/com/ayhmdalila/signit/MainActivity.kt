@@ -106,6 +106,7 @@ class MainActivity : FlutterActivity() {
                     }
                     "camera" -> meeting.camera(call.arguments==true)
                     "mic" -> meeting.mic(call.arguments==true)
+                    "retryAudio" -> meeting.retryAudio()
                     "listenAudio" -> meeting.listenAudio(call.arguments==true)
                     "speaker" -> meeting.speaker(call.arguments==true)
                     "chat" -> meeting.send(arg("text"))

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -15,7 +16,17 @@ part 'settings.dart';
 part 'call.dart';
 part 'pages.dart';
 
-void main() => runApp(const SignIt());
+const irisMode = String.fromEnvironment(
+  'IRIS_MODE',
+  defaultValue: kReleaseMode ? 'live' : 'mock',
+);
+
+void main() {
+  if (irisMode != 'mock' && irisMode != 'live') {
+    throw StateError('IRIS_MODE must be mock or live.');
+  }
+  runApp(const SignIt());
+}
 
 final themeMode = ValueNotifier(ThemeMode.system);
 final textScale = ValueNotifier(1.0);
@@ -305,8 +316,7 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
       speechOutput = true,
       chatOutput = true;
   int rotation = 0;
-  static const defaultLive =
-      String.fromEnvironment('IRIS_MODE', defaultValue: 'mock') == 'live';
+  static const defaultLive = irisMode == 'live';
   void resetDebug() {
     live = defaultLive;
     sample = !live;
@@ -463,7 +473,7 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
     if (!mounted || details == null || workspace) return;
     meeting.text = details["id"]!;
     name.text = details["name"]!;
-    pass.text = details["pass"]!;
+    pass.text = details["pass"] ?? '';
     open(false);
   }
 
@@ -676,9 +686,8 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
   }
 
   void open(bool local) {
-    if (!local &&
-        (meetingNumber(meeting.text) == null || name.text.trim().isEmpty)) {
-      message('Enter your name and a valid Zoom meeting ID or link.');
+    if (!local && parseZoomMeeting(meeting.text) == null) {
+      message('Enter a valid Zoom meeting ID or link.');
       return;
     }
     setState(() {
@@ -710,7 +719,14 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
       message('Zoom integration requires Android for this build.');
       return;
     }
-    final id = meetingNumber(meeting.text)!;
+    final meetingDetails = parseZoomMeeting(meeting.text);
+    if (meetingDetails == null) {
+      message('Enter a valid Zoom meeting ID or link.');
+      return;
+    }
+    final id = meetingDetails.id;
+    final displayName = name.text.trim().isEmpty ? 'Guest' : name.text.trim();
+    final passcode = meetingDetails.passcodeWithOverride(pass.text);
     setState(() {
       busy = true;
       status = 'Requesting Zoom authorization…';
@@ -720,14 +736,13 @@ class _RelayState extends State<Relay> with WidgetsBindingObserver {
       final jwt = await request('zoom', utf8.encode(id), 'jwt');
       if (!mounted || generation != turn) return;
       message('Connecting to Zoom…');
-      joiningDetails = {'id': id, 'pass': pass.text, 'name': name.text.trim()};
+      joiningDetails = {'id': id, 'pass': passcode, 'name': displayName};
       await native.invokeMethod('join', {
         'id': id,
         'jwt': jwt,
-        'pass': pass.text,
-        'name': name.text.trim(),
+        'pass': passcode,
+        'name': displayName,
       });
-      pass.clear();
       timer?.cancel();
       timer = Timer.periodic(const Duration(seconds: 1), (_) => guard(refresh));
       await refresh();

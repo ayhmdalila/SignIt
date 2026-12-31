@@ -436,6 +436,7 @@ extension _RelayCall on _RelayState {
     }
 
     final cameras = state['cameras'] as List? ?? const [];
+    final participants = state['participants'] as List? ?? const [];
     final galleryExpanded = !preview && !sample
         ? !expandedGallery
         : expandedGallery;
@@ -539,6 +540,30 @@ extension _RelayCall on _RelayState {
                           color: Colors.white60,
                           fontSize: 13,
                         ),
+                      ),
+                    if (participants.isNotEmpty)
+                      ExpansionTile(
+                        tilePadding: EdgeInsets.zero,
+                        title: Text(
+                          'People in meeting · ${participants.length}',
+                          style: const TextStyle(color: Colors.white70),
+                        ),
+                        children: [
+                          for (final person in participants)
+                            ListTile(
+                              dense: true,
+                              title: Text(
+                                person['name'] as String? ?? 'Participant',
+                                style: const TextStyle(color: Colors.white),
+                              ),
+                              trailing: Text(
+                                person['video'] == true
+                                    ? 'Camera on'
+                                    : 'Camera off',
+                                style: const TextStyle(color: Colors.white60),
+                              ),
+                            ),
+                        ],
                       ),
                     if (preview || sample) ...[
                       const SizedBox(height: 8),
